@@ -74,9 +74,9 @@
   /* =====================================================================
      상태
      ===================================================================== */
-  var S = { tab: 'teacher', tSub: 'basic', sSub: 'org', teacher: null, staff: null };
+  var S = { tab: 'teacher', tSub: 'basic', sSub: 'org', teacher: null, staff: null, neulbom: null };
   var lastTeacherModels = { contract: [], payslip: [] };
-  var lastStaffModels = { plan: [], notice: [], draft: '' };
+  var lastStaffModels = { plan: [], notice: [], draft: '', contract: [], pledge: [], disq: [], exclusion: [], fair: [] };
 
   function defaultWeekHours(type) {
     return type === 'hourly' ? [3, 3, 3, 3, 3, 0, 0] : [8, 8, 8, 8, 8, 0, 0];
@@ -139,7 +139,9 @@
       dates: d, changeNotice: false, changeDate: '',
       panelTotal: 3, panelExternal: 1,
       calMonth: d.noticeStart.slice(0, 7), calActive: 'noticeStart',
-      docView: 'plan', saveNote: ''
+      docView: 'plan', saveNote: '',
+      ps: { lecturer: false, sportsCoach: false, transportIncl: false, specialOp: false, oneOff: false, substitute: false, service: false },
+      sc: defaultStaffContract()
     };
   }
 
@@ -1431,7 +1433,11 @@
       '    </div>' +
       '  </div>' +
       '  <div class="preview-frame"><div id="s-doc-preview"></div></div>' +
-      '</div>';
+      '  <p class="hint">근로계약서 · 면접위원 서약서 · 결격사유 확인서 · 비위면직자 체크리스트는 아래 <b>6. 근로계약서 · 채용서류 작성</b>에서 만들고 인쇄·저장합니다.</p>' +
+      '</div>' +
+      prescreenCardHtml() +
+      contractCardHtml() +
+      fairCardHtml();
   }
 
   function staffJobOptionsHtml(group, selected) {
@@ -1520,6 +1526,11 @@
     lastStaffModels.plan = DOC.buildStaffPlan(s);
     lastStaffModels.notice = DOC.buildStaffNotice(s);
     lastStaffModels.draft = DOC.buildStaffDraft(s);
+    lastStaffModels.contract = DOC.buildStaffContract(s, s.sc);
+    lastStaffModels.pledge = DOC.buildPanelPledge(s, s.sc);
+    lastStaffModels.disq = DOC.buildDisqualConfirm(s, s.sc);
+    lastStaffModels.exclusion = DOC.buildExclusionCheck(s, s.sc);
+    lastStaffModels.fair = DOC.buildFairGuide(s, s.sc);
     var box = el('s-doc-preview');
     if (!box) return;
     if (s.docView === 'draft') {
@@ -1530,14 +1541,21 @@
       var model = s.docView === 'notice' ? lastStaffModels.notice : lastStaffModels.plan;
       box.innerHTML = DOC.modelToSheetHtml(model);
     }
-    qsa('#tab-staff .seg-btn').forEach(function (b) {
+    qsa('#tab-staff [data-s-doc-view]').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-s-doc-view') === s.docView);
+    });
+    var cbox = el('sc-doc-preview');
+    if (cbox) cbox.innerHTML = DOC.modelToSheetHtml(currentContractModel());
+    qsa('#tab-staff [data-sc-doc-view]').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-sc-doc-view') === (s.sc.contractView || 'contract'));
     });
   }
 
   function refreshStaff(opt) {
     opt = opt || {};
     var s = S.staff;
+    autoStaffContract();
+    syncContractInputs();
     var jobSel = el('s-job');
     if (jobSel && opt.rebuildJobs) jobSel.innerHTML = staffJobOptionsHtml(s.jobGroup, s.job);
     var reqEl = el('s-req');
@@ -1555,6 +1573,9 @@
     renderStaffCalendar();
     var v = staffValidation();
     renderStaffValidation(v);
+    renderStaffPrescreen();
+    renderStaffContractParts();
+    renderStaffFair();
     renderStaffPreview();
     lastStaffValidation = v;
   }
@@ -1609,6 +1630,8 @@
       if (r) { s.req = r; opt.setReq = true; }
     } else if (field === 'contractType') {
       s.contractType = val;
+      if (val === '무기') s.sc.kind = '무기계약';
+      else if (s.sc.kind === '무기계약') s.sc.kind = '기간제';
     } else if (field === 'start') {
       s.start = val; s.dates.hireStart = val;
       opt.syncHireStart = true;
@@ -1634,6 +1657,10 @@
 
     panel.addEventListener('change', function (ev) {
       var tg = ev.target;
+      var scf = tg.getAttribute('data-scf');
+      if (scf) { onStaffContractFieldChange(scf, readInput(tg)); return; }
+      var psf = tg.getAttribute('data-ps');
+      if (psf) { onStaffPrescreenChange(psf, readInput(tg)); return; }
       var field = tg.getAttribute('data-sf');
       if (field) {
         var val = readInput(tg);
@@ -1642,6 +1669,22 @@
     });
     panel.addEventListener('input', function (ev) {
       var tg = ev.target;
+      var allowAttr = tg.getAttribute && tg.getAttribute('data-sc-allow');
+      if (allowAttr) {
+        var idx = +tg.getAttribute('data-idx');
+        var aObj = S.staff.sc.allowances[idx];
+        if (!aObj) return;
+        aObj[allowAttr] = allowAttr === 'amount' ? (tg.value === '' ? '' : num(tg.value)) : tg.value;
+        renderStaffContractParts();
+        renderStaffPreview();
+        return;
+      }
+      var scfIn = tg.getAttribute && tg.getAttribute('data-scf');
+      if (scfIn) {
+        if (tg.type === 'checkbox' || tg.tagName === 'SELECT' || tg.type === 'date' || tg.type === 'time' || tg.type === 'number') return; // change에서 처리
+        onStaffContractFieldChange(scfIn, tg.value);
+        return;
+      }
       var field = tg.getAttribute('data-sf');
       if (!field) return;
       if (tg.type === 'checkbox' || tg.tagName === 'SELECT' || tg.type === 'date' || tg.type === 'number') return; // change에서 처리
@@ -1650,6 +1693,7 @@
       if (['org', 'headTitle', 'reception', 'noticeNo', 'phone', 'email', 'basis'].indexOf(field) >= 0) saveInstitution();
       /* 문서 미리보기만 가볍게 갱신 */
       if (['duties', 'pref', 'req', 'hours', 'workplace', 'payText', 'reason'].indexOf(field) >= 0) {
+        if (['duties', 'hours', 'workplace', 'payText'].indexOf(field) >= 0) { autoStaffContract(); syncContractInputs(); renderStaffContractParts(); }
         renderStaffPreview();
       }
       if (field === 'org') {
@@ -1660,6 +1704,7 @@
         }
         S.staff._lastOrg = tg.value;
       }
+      if (field === 'org' || field === 'headTitle' || field === 'phone') { renderStaffContractParts(); renderStaffPreview(); }
     });
     panel.addEventListener('focusin', function (ev) {
       var key = ev.target.getAttribute && ev.target.getAttribute('data-cal-key');
@@ -1695,6 +1740,19 @@
         renderStaffPreview();
         return;
       }
+      if (tg.hasAttribute('data-sc-doc-view')) {
+        s.sc.contractView = tg.getAttribute('data-sc-doc-view');
+        renderStaffPreview();
+        return;
+      }
+      if (tg.hasAttribute('data-sc-allow-del')) {
+        var di = +tg.getAttribute('data-sc-allow-del');
+        s.sc.allowances.splice(di, 1);
+        renderAllowList();
+        renderStaffContractParts();
+        renderStaffPreview();
+        return;
+      }
       switch (tg.id) {
         case 's-cal-prev': case 's-cal-next': {
           var ym = s.calMonth.split('-'); var y = +ym[0], m = +ym[1];
@@ -1714,6 +1772,14 @@
         case 's-dl-doc': dlStaff('doc'); break;
         case 's-dl-docx': dlStaff('docx'); break;
         case 's-dl-hwpx': dlStaff('hwpx'); break;
+        case 'sc-print': printStaffContractDoc(); break;
+        case 'sc-dl-doc': dlStaffContract('doc'); break;
+        case 'sc-dl-docx': dlStaffContract('docx'); break;
+        case 'sc-dl-hwpx': dlStaffContract('hwpx'); break;
+        case 'sc-allow-add':
+          s.sc.allowances.push({ name: '', amount: '' });
+          renderAllowList();
+          break;
         case 's-copy-draft':
           copyText(lastStaffModels.draft).then(function (ok) {
             toast(ok ? 'K-에듀파인 기안문을 클립보드에 복사했습니다.' : '복사에 실패했습니다. 미리보기의 텍스트를 직접 선택해 복사하세요.', ok ? '' : 'err');
@@ -1760,6 +1826,790 @@
   }
 
   /* =====================================================================
+     탭2 — 사전심사제 · 근로계약서 · 채용서류
+     ===================================================================== */
+  function defaultStaffContract() {
+    return {
+      kind: '기간제', workNature: '상시근무', probation: '미적용', probationMonths: 3,
+      workerName: '', workerBirth: '', workerAddr: '', workerPhone: '',
+      workplace: '',
+      startTime: '08:30', endTime: '17:30', breakStart: '12:00', breakEnd: '13:00',
+      weeklyHours: 40, workDays: '월요일 ~ 금요일',
+      payType: '월급', basePay: '',
+      allowances: [{ name: '근속수당', amount: '' }, { name: '정액급식비', amount: '' }, { name: '직무관련수당', amount: '' }],
+      holidayBonus: '', annualBonus: '',
+      payDay: '매월 17일', payMethod: '계좌이체', bank: '', account: '',
+      weeklyHoliday: '일요일', annualLeave: '「근로기준법」 제60조 및 조례 시행규칙 제49조',
+      ins: { employment: true, pension: true, health: true, ltc: true, accident: true },
+      signDate: TODAY,
+      orgAddr: '', orgPhone: '',
+      panelName: '', panelOrg: '', panelTitle: '', panelDate: TODAY,
+      contractView: 'contract',
+      timeEdited: false, natureEdited: false, probationManual: false, insEdited: false
+    };
+  }
+
+  function optSelected(v, cur) {
+    return String(v) === String(cur) ? ' selected' : '';
+  }
+
+  function parseStaffHours(text) {
+    var out = {};
+    var t = String(text || '');
+    var m = t.match(/주\s*(\d+(?:\.\d+)?)\s*시간/);
+    if (m) out.weeklyHours = Number(m[1]);
+    var tm = t.match(/(\d{1,2}):(\d{2})\s*[~∼\-–]\s*(\d{1,2}):(\d{2})/);
+    if (tm) { out.startTime = U.pad2(+tm[1]) + ':' + tm[2]; out.endTime = U.pad2(+tm[3]) + ':' + tm[4]; }
+    var dm = t.match(/([월화수목금토일])\s*[~∼\-–]\s*([월화수목금토일])/);
+    if (dm) out.workDays = dm[1] + '요일 ~ ' + dm[2] + '요일';
+    return out;
+  }
+
+  function staffContractDurationMonths() {
+    var s = S.staff;
+    if (!s.start || !s.end) return null;
+    var d = U.diffDays(s.start, s.end);
+    if (d == null || d < 0) return null;
+    return (d + 1) / 30.44;
+  }
+
+  /* 근로형태·근로시간 입력값에 따라 계약서 기본값을 자동 연동 */
+  function autoStaffContract() {
+    var s = S.staff, sc = s.sc;
+    if (!sc) return;
+    var parsed = parseStaffHours(s.hours);
+    if (!sc.timeEdited) {
+      if (parsed.startTime) sc.startTime = parsed.startTime;
+      if (parsed.endTime) sc.endTime = parsed.endTime;
+      if (parsed.weeklyHours != null) sc.weeklyHours = parsed.weeklyHours;
+      if (parsed.workDays) sc.workDays = parsed.workDays;
+    }
+    var wh = num(sc.weeklyHours);
+    if (!sc.natureEdited) {
+      if (wh > 0 && wh < 15) sc.workNature = '초단시간';
+      else if (wh > 0 && wh < 40) sc.workNature = '단시간';
+      else if (sc.workNature === '초단시간' || sc.workNature === '단시간') sc.workNature = '상시근무';
+    }
+    if (sc.workNature === '초단시간' && !sc.insEdited) {
+      sc.ins = { employment: false, pension: false, health: false, ltc: false, accident: true };
+    }
+    if (!sc.probationManual) {
+      var months = staffContractDurationMonths();
+      if (sc.kind === '무기계약') { sc.probation = '적용'; }
+      else if (sc.kind === '기간제') { sc.probation = (months != null && months >= 6 && sc.workNature !== '초단시간') ? '적용' : '미적용'; }
+      else { sc.probation = '미적용'; }
+      if (sc.workNature === '초단시간') sc.probation = '미적용';
+    }
+  }
+
+  function syncContractInputs() {
+    var sc = S.staff.sc;
+    qsa('#tab-staff [data-scf]').forEach(function (inp) {
+      var path = inp.getAttribute('data-scf');
+      var v = getPath(sc, path);
+      if (inp.type === 'checkbox') inp.checked = !!v;
+      else inp.value = (v == null ? '' : v);
+    });
+  }
+
+  function prescreenCardHtml() {
+    var ps = S.staff.ps || {};
+    var items = [
+      ['lecturer', '기간제교원 및 강사', '사전심사 제외 대상'],
+      ['sportsCoach', '학교운동부지도자', '사전심사 제외 대상'],
+      ['transportIncl', '통학 차량 임차계약에 포함하여 계약한 인력', '사전심사 제외 대상'],
+      ['specialOp', '특수운영직군 종사자(추가 근로계약(1년)이 보장된 자)', '사전심사 제외 대상'],
+      ['oneOff', '일회성 단기 기간제 채용(3개월 미만 등)', '심사 생략 사유'],
+      ['substitute', '결원 대체 채용(휴직·휴가 등)', '심사 생략 사유'],
+      ['service', '용역근로자(용역업체 소속으로 학교에서 근무)', '사전심사 대상 구분']
+    ];
+    return '' +
+      '<div class="card" id="s-prescreen-card">' +
+      '  <h2><span class="step-no">5</span>비정규직 채용 사전심사제 대상 체크</h2>' +
+      '  <p class="hint">근거: 「강원특별자치도교육감 소속 교육공무직의 임용 등에 관한 조례 시행규칙」 제9조의2 · 「2025년 비정규직 채용 사전심사제 운영 계획」(예산과-8801, 2025. 7. 1.) · 「2025년 교육공무직원 업무편람」 Ⅱ.1.나. <b>기간제근로자 및 용역근로자</b>를 임용하려는 경우 사전심사를 받아야 합니다. 아래 항목으로 대상 여부를 확인하세요.</p>' +
+      '  <div class="check-grid">' +
+      items.map(function (it) {
+        return '<label class="check-line-block"><input type="checkbox" data-ps="' + it[0] + '"' + (ps[it[0]] ? ' checked' : '') + '><span><b>' + esc(it[1]) + '</b> <small class="muted">— ' + esc(it[2]) + '</small></span></label>';
+      }).join('') +
+      '  </div>' +
+      '  <div id="s-prescreen-result"></div>' +
+      '  <p class="hint">정기 심사는 심사 결과가 예산 반영될 수 있는 시기에 맞춰 연 1회 실시합니다. 2025년 계획 기준으로 채용기관(학교)은 다음 연도 비정규직 채용계획서(서식1)를 7월 중 사업부서로, 사업부서는 비정규직 채용검토서(서식2)를 총괄부서(행정국 예산과)로 제출합니다. 정기 심사 시점 외 급박한 채용은 수시 심사(사유 발생 시, 자체심사단)를 받습니다.</p>' +
+      '</div>';
+  }
+
+  function allowRowHtml(a, i) {
+    return '<tr><td><input type="text" class="cell-date" data-sc-allow="name" data-idx="' + i + '" value="' + esc(a.name || '') + '" placeholder="예: 정액급식비"></td>' +
+      '<td class="num"><input type="number" class="cell-num" data-sc-allow="amount" data-idx="' + i + '" value="' + (a.amount === '' || a.amount == null ? '' : num(a.amount)) + '" min="0" step="1000"></td>' +
+      '<td><button type="button" class="btn xs danger" data-sc-allow-del="' + i + '">삭제</button></td></tr>';
+  }
+
+  function contractCardHtml() {
+    var s = S.staff, sc = s.sc;
+    var ins = sc.ins || {};
+    return '' +
+      '<div class="card" id="s-contract-card">' +
+      '  <div class="card-head"><h2><span class="step-no">6</span>근로계약서 · 채용서류 작성</h2>' +
+      '    <div class="legend"><span class="pill req-pill">노란 칸 = 꼭</span><span class="pill opt-pill">연두 칸 = 알면 넣어요</span></div></div>' +
+      '  <p class="hint">위 <b>2. 직종·근로조건</b>에 입력한 기관·직종·근로기간·근무시간·보수·담당업무가 근로계약서에 <b>자동 연동</b>됩니다. 근로자 성명·생년월일·주소·연락처는 <b>저장하지 않으며</b>(localStorage 미저장), 주민등록번호 입력칸은 없습니다 — 서명 시 자필 기재.</p>' +
+      '  <div class="readout" id="sc-linked-summary"></div>' +
+      '  <h3>계약 조건</h3>' +
+      '  <div class="form-grid cols-4">' +
+      '    <label class="field req"><span>근로계약 형태</span><select data-scf="kind">' +
+      '      <option value="무기계약"' + optSelected('무기계약', sc.kind) + '>무기계약(기간의 정함 없음)</option>' +
+      '      <option value="기간제"' + optSelected('기간제', sc.kind) + '>기간제(기간의 정함 있음)</option>' +
+      '      <option value="대체(월급제)"' + optSelected('대체(월급제)', sc.kind) + '>기간제 대체인력(월급제)</option>' +
+      '      <option value="대체(일급제)"' + optSelected('대체(일급제)', sc.kind) + '>기간제 대체인력(일급제)</option>' +
+      '    </select></label>' +
+      '    <label class="field req"><span>근무 형태 (직종 특례)</span><select data-scf="workNature">' +
+      '      <option value="상시근무"' + optSelected('상시근무', sc.workNature) + '>상시근무</option>' +
+      '      <option value="방학중 비상시근무"' + optSelected('방학중 비상시근무', sc.workNature) + '>방학중 비상시근무(방학 중 비근무)</option>' +
+      '      <option value="단시간"' + optSelected('단시간', sc.workNature) + '>단시간근로(주 15시간 이상 ~ 40시간 미만)</option>' +
+      '      <option value="초단시간"' + optSelected('초단시간', sc.workNature) + '>초단시간근로(주 15시간 미만)</option>' +
+      '    </select></label>' +
+      '    <label class="field req"><span>수습기간</span><select data-scf="probation">' +
+      '      <option value="적용"' + optSelected('적용', sc.probation) + '>적용(신규)</option>' +
+      '      <option value="미적용"' + optSelected('미적용', sc.probation) + '>미적용</option>' +
+      '    </select></label>' +
+      '    <label class="field opt"><span>수습기간 (개월)</span><input type="number" min="1" max="6" step="1" data-scf="probationMonths" value="' + num(sc.probationMonths) + '"></label>' +
+      '    <label class="field opt span-2"><span>근무장소(부서)</span><input type="text" data-scf="workplace" value="' + esc(sc.workplace) + '" placeholder="비우면 2단계 근무장소 또는 기관명"></label>' +
+      '    <label class="field opt span-2"><span>계약 작성일자</span><input type="date" data-scf="signDate" value="' + esc(sc.signDate) + '"></label>' +
+      '  </div>' +
+      '  <div id="sc-probation-note"></div>' +
+
+      '  <h3>근로자 정보 <small class="muted">(저장 안 함 · 주민등록번호 입력칸 없음)</small></h3>' +
+      '  <div class="form-grid cols-4">' +
+      '    <label class="field req"><span>근로자 성명</span><input type="text" data-scf="workerName" value="' + esc(sc.workerName) + '" placeholder="예: 홍길동"></label>' +
+      '    <label class="field req"><span>생년월일</span><input type="date" data-scf="workerBirth" value="' + esc(sc.workerBirth) + '"></label>' +
+      '    <label class="field req span-2"><span>주소</span><input type="text" data-scf="workerAddr" value="' + esc(sc.workerAddr) + '" placeholder="예: 강원특별자치도 춘천시 …"></label>' +
+      '    <label class="field opt span-2"><span>연락처</span><input type="text" data-scf="workerPhone" value="' + esc(sc.workerPhone) + '" placeholder="예: 010-0000-0000"></label>' +
+      '    <label class="field opt"><span>지급 은행</span><input type="text" data-scf="bank" value="' + esc(sc.bank) + '" placeholder="예: 농협"></label>' +
+      '    <label class="field opt span-2"><span>지급 계좌번호</span><input type="text" data-scf="account" value="' + esc(sc.account) + '" placeholder="예: 000-0000-0000"></label>' +
+      '  </div>' +
+
+      '  <h3>근무시간 · 휴일 · 휴가</h3>' +
+      '  <div class="form-grid cols-4">' +
+      '    <label class="field req"><span>근무 시작 시각</span><input type="time" data-scf="startTime" value="' + esc(sc.startTime) + '"></label>' +
+      '    <label class="field req"><span>근무 종료 시각</span><input type="time" data-scf="endTime" value="' + esc(sc.endTime) + '"></label>' +
+      '    <label class="field opt"><span>휴게 시작</span><input type="time" data-scf="breakStart" value="' + esc(sc.breakStart) + '"></label>' +
+      '    <label class="field opt"><span>휴게 종료</span><input type="time" data-scf="breakEnd" value="' + esc(sc.breakEnd) + '"></label>' +
+      '    <label class="field req"><span>1주 소정근로시간 (시간)</span><input type="number" min="1" max="52" step="1" data-scf="weeklyHours" value="' + num(sc.weeklyHours) + '"></label>' +
+      '    <label class="field req span-2"><span>근무요일</span><input type="text" data-scf="workDays" value="' + esc(sc.workDays) + '" placeholder="예: 월요일 ~ 금요일"></label>' +
+      '    <label class="field req"><span>주휴일</span><input type="text" data-scf="weeklyHoliday" value="' + esc(sc.weeklyHoliday) + '" placeholder="예: 일요일"></label>' +
+      '    <label class="field opt span-4"><span>연차 유급휴가 기준 (계약서 문구)</span><input type="text" data-scf="annualLeave" value="' + esc(sc.annualLeave) + '"></label>' +
+      '  </div>' +
+
+      '  <h3>임금 구성</h3>' +
+      '  <div class="form-grid cols-4">' +
+      '    <label class="field req"><span>임금 구분</span><select data-scf="payType">' +
+      '      <option value="월급"' + optSelected('월급', sc.payType) + '>월급제</option>' +
+      '      <option value="일급"' + optSelected('일급', sc.payType) + '>일급제</option>' +
+      '      <option value="시급"' + optSelected('시급', sc.payType) + '>시급제</option>' +
+      '    </select></label>' +
+      '    <label class="field req"><span>기본급 (원)</span><input type="number" min="0" step="1000" data-scf="basePay" value="' + (sc.basePay === '' ? '' : num(sc.basePay)) + '" placeholder="예: 2100000"></label>' +
+      '    <label class="field req"><span>임금 지급일</span><input type="text" data-scf="payDay" value="' + esc(sc.payDay) + '" placeholder="매월 17일"></label>' +
+      '    <label class="field opt"><span>지급방법</span><select data-scf="payMethod">' +
+      '      <option value="계좌이체"' + optSelected('계좌이체', sc.payMethod) + '>계좌이체</option>' +
+      '      <option value="현금"' + optSelected('현금', sc.payMethod) + '>현금</option>' +
+      '      <option value="기타"' + optSelected('기타', sc.payMethod) + '>기타</option>' +
+      '    </select></label>' +
+      '    <label class="field opt"><span>명절휴가비 (연, 원)</span><input type="number" min="0" step="10000" data-scf="holidayBonus" value="' + (sc.holidayBonus === '' ? '' : num(sc.holidayBonus)) + '"></label>' +
+      '    <label class="field opt"><span>정기상여금 (연, 원)</span><input type="number" min="0" step="10000" data-scf="annualBonus" value="' + (sc.annualBonus === '' ? '' : num(sc.annualBonus)) + '"></label>' +
+      '  </div>' +
+      '  <div class="table-tools"><b class="ex-lbl">월 수당 항목</b><button type="button" class="btn sm" id="sc-allow-add">＋ 수당 추가</button></div>' +
+      '  <div class="table-scroll" id="sc-allow-wrap"></div>' +
+      '  <div class="summary-cards"><div class="sum-card pay"><span>기본급 + 수당 합계 (월)</span><strong id="sc-pay-total">0원</strong><small id="sc-pay-detail"></small></div></div>' +
+
+      '  <h3>사회보험 적용</h3>' +
+      '  <div class="row-inline checks">' +
+      '    <label class="check"><input type="checkbox" data-scf="ins.employment"' + (ins.employment ? ' checked' : '') + '> 고용보험</label>' +
+      '    <label class="check"><input type="checkbox" data-scf="ins.pension"' + (ins.pension ? ' checked' : '') + '> 국민연금</label>' +
+      '    <label class="check"><input type="checkbox" data-scf="ins.health"' + (ins.health ? ' checked' : '') + '> 건강보험</label>' +
+      '    <label class="check"><input type="checkbox" data-scf="ins.ltc"' + (ins.ltc ? ' checked' : '') + '> 장기요양보험</label>' +
+      '    <label class="check"><input type="checkbox" data-scf="ins.accident"' + (ins.accident ? ' checked' : '') + '> 산업재해보상보험</label>' +
+      '  </div>' +
+      '  <p class="hint">초단시간(주 15시간 미만)은 국민연금·건강보험·고용보험 적용에서 제외되고 산업재해보상보험만 적용됩니다. 「구직자 1주 15시간 미만 초단시간근로자」 적용 제외 기준을 선택하면 아래 사회보험이 자동 해제됩니다.</p>' +
+
+      '  <h3>면접위원 서약서 기재사항 <small class="muted">(저장 안 함)</small></h3>' +
+      '  <div class="form-grid cols-4">' +
+      '    <label class="field opt"><span>면접위원 성명</span><input type="text" data-scf="panelName" value="' + esc(sc.panelName) + '" placeholder="예: 김위원"></label>' +
+      '    <label class="field opt"><span>소속</span><input type="text" data-scf="panelOrg" value="' + esc(sc.panelOrg) + '" placeholder="비우면 기관명"></label>' +
+      '    <label class="field opt"><span>직위</span><input type="text" data-scf="panelTitle" value="' + esc(sc.panelTitle) + '" placeholder="예: 교사 / 외부위원"></label>' +
+      '    <label class="field opt"><span>서약서 작성일</span><input type="date" data-scf="panelDate" value="' + esc(sc.panelDate) + '"></label>' +
+      '    <label class="field opt span-2"><span>사용자(기관) 주소</span><input type="text" data-scf="orgAddr" value="' + esc(sc.orgAddr) + '" placeholder="계약서 사용자 주소(선택)"></label>' +
+      '    <label class="field opt span-2"><span>사용자(기관) 전화</span><input type="text" data-scf="orgPhone" value="' + esc(sc.orgPhone) + '" placeholder="비우면 1단계 채용담당자 전화"></label>' +
+      '  </div>' +
+
+      '  <div id="sc-status"></div>' +
+      '  <h3>문서 미리보기 · 출력</h3>' +
+      '  <div class="doc-toolbar">' +
+      '    <div class="seg" role="tablist" aria-label="채용서류 선택">' +
+      '      <button type="button" class="seg-btn active" data-sc-doc-view="contract">표준 근로계약서</button>' +
+      '      <button type="button" class="seg-btn" data-sc-doc-view="pledge">면접위원 서약서</button>' +
+      '      <button type="button" class="seg-btn" data-sc-doc-view="disq">결격사유 확인서</button>' +
+      '      <button type="button" class="seg-btn" data-sc-doc-view="exclusion">비위면직자 체크리스트</button>' +
+      '      <button type="button" class="seg-btn" data-sc-doc-view="fair">공정수당·적정임금 안내</button>' +
+      '    </div>' +
+      '    <div class="btn-row">' +
+      '      <button type="button" class="btn primary" id="sc-print">🖨 인쇄 / PDF 저장</button>' +
+      '      <button type="button" class="btn" id="sc-dl-doc">Word (.doc)</button>' +
+      '      <button type="button" class="btn" id="sc-dl-docx">워드 (.docx)</button>' +
+      '      <button type="button" class="btn" id="sc-dl-hwpx">한글 (.hwpx)</button>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div class="preview-frame"><div id="sc-doc-preview"></div></div>' +
+      '</div>';
+  }
+
+  function renderAllowList() {
+    var wrap = el('sc-allow-wrap');
+    if (!wrap) return;
+    var list = S.staff.sc.allowances || [];
+    var rows = list.map(allowRowHtml).join('');
+    wrap.innerHTML = '<table class="grid-table"><thead><tr><th>수당 항목</th><th class="num">월 금액 (원)</th><th></th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="3" class="empty">수당 항목이 없습니다. [＋ 수당 추가]를 누르세요.</td></tr>') + '</tbody></table>';
+  }
+
+  function renderStaffPrescreen() {
+    var wrap = el('s-prescreen-result');
+    if (!wrap) return;
+    var s = S.staff, ps = s.ps || {}, P = D.PRESCREEN;
+    var excl = [];
+    if (ps.lecturer) excl.push('기간제교원 및 강사');
+    if (ps.sportsCoach) excl.push('학교운동부지도자');
+    if (ps.transportIncl) excl.push('통학 차량 임차계약 시 포함하여 계약한 인력');
+    if (ps.specialOp) excl.push('특수운영직군 종사자(추가 근로계약(1년)이 보장된 자)');
+    var isMugi = s.jobGroup === '무기계약직종' && s.contractType !== '기간제';
+    var status, badge, cls, detail;
+    if (excl.length) {
+      status = '제외'; cls = 'ok'; badge = '사전심사 제외 대상';
+      detail = '다음 제외 사유에 해당합니다: ' + excl.join(', ') + '. 제외 대상은 사전심사 없이 채용 절차를 진행할 수 있습니다.';
+    } else if (isMugi) {
+      status = '해당없음'; cls = 'info'; badge = '사전심사 대상 아님';
+      detail = '무기계약직(기간의 정함 없음) 신규 채용은 사전심사 대상이 아니라 「강원특별자치도교육감 소속 무기계약근로자 정원관리규정」에 따른 정원 관리·사업부서 승인 사항입니다. 정원이 없는 학교(기관)는 사업부서로 정원을 신청하여 승인된 경우에 한해 채용합니다.';
+    } else if (ps.oneOff || ps.substitute) {
+      status = '생략가능'; cls = 'warn'; badge = '심사 생략 가능';
+      detail = '일회성 단기 기간제 채용이나 결원 대체 채용 등에 해당해 심사를 생략할 수 있습니다. 다만 사업부서·총괄부서와의 사전 협의 여부를 확인하고 내부결재로 남겨 두세요.';
+    } else {
+      status = '대상'; cls = 'warn'; badge = '사전심사 대상';
+      detail = (ps.service ? '용역근로자' : (s.jobGroup === '기간제직종' ? '기간제근로자' : (s.jobGroup === '특수운영직군' ? '기간제 특수운영직군 종사자' : '기간제근로자'))) + '에 해당합니다. 정기 심사(연 1회) 또는 수시 심사(사유 발생 시)를 받은 뒤 채용을 진행하세요.';
+    }
+    var rows = [
+      ['대상', P.target],
+      ['심사 제외', P.excludeList.join(' / ')],
+      ['심사 생략', P.skipRule],
+      ['정기 심사 절차', P.periodic],
+      ['수시 심사 절차', P.adhoc]
+    ];
+    wrap.innerHTML = '' +
+      '<div class="banner ' + cls + '" id="s-prescreen-banner"><b>판정: ' + badge + '</b><br>' + esc(detail) + '</div>' +
+      '<div class="table-scroll"><table class="grid-table"><tbody>' +
+      rows.map(function (r) { return '<tr><th style="width:16%;white-space:normal">' + esc(r[0]) + '</th><td>' + esc(r[1]).replace(/\n/g, '<br>') + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' +
+      '<p class="hint">제출서류(2025년 계획): 서식1 「다음 연도 비정규직 채용계획서」(채용기관 → 사업부서) · 서식2 「비정규직 채용검토서」(사업부서 → 행정국 예산과). 수시 심사는 사유 발생 시 사업부서 또는 총괄부서와 사전 협의 후 제출합니다.</p>';
+  }
+
+  function renderStaffContractParts() {
+    var s = S.staff, sc = s.sc;
+    var info = DOC.staffContractInfo(s, sc);
+    var linked = el('sc-linked-summary');
+    if (linked) {
+      linked.innerHTML = '<b>2단계 자동 연동</b> — ' + esc(info.org + ' ' + info.headTitle) + ' · ' + esc(info.job + '(' + info.jobGroup + ', ' + s.count + '명)') +
+        ' · ' + esc(info.kindLabel) + ' ' + esc((info.start ? U.fmtK(info.start) : '-') + ' ~ ' + (info.end ? U.fmtK(info.end) : '-') + (info.contractDays != null ? ' (' + info.contractDays + '일)' : '')) +
+        ' · 주 ' + commaJs(info.weeklyHours) + '시간 (' + esc(info.t1 + '~' + info.t2) + ', ' + esc(info.workDays) + ')' +
+        ' · ' + esc(info.natureLabel) +
+        '<br><b>보수 기준</b> ' + esc(String(s.payText || '「강원특별자치도교육청 교육공무직 보수 기준」에 따름')) + ' / <b>담당업무</b> ' + esc(info.duties);
+    }
+    var pn = el('sc-probation-note');
+    if (pn) {
+      var msg;
+      if (info.isUltra) msg = '<div class="banner info">초단시간근로자(주 15시간 미만)는 수습기간을 두지 않으며, 주휴일·연차유급휴가·퇴직급여 및 국민연금·건강보험·고용보험 적용이 제외됩니다(산재보험은 적용).</div>';
+      else if (info.probationOn) msg = '<div class="banner ok">수습기간 <b>' + info.probationMonths + '개월</b> 적용 — ' + esc(U.fmtK(info.probStart) + ' ~ ' + U.fmtK(info.probEnd)) + ' (조례 시행규칙 제12조 · 무기계약·6개월 이상 기간제 신규 임용 시 3개월). 수습평가 결과 “미흡” 이하이면 수습기간 만료일에 계약이 종료됩니다.</div>';
+      else msg = '<div class="banner info">수습기간 미적용 — ' + (info.kind === '기간제' ? '6개월 미만 기간제, 결원 대체, 1주 15시간 미만 단시간 등은 수습기간을 두지 않습니다(조례 시행규칙 제12조제2항).' : '현재 계약 형태 또는 근무형태에 따라 수습기간을 두지 않습니다.') + '</div>';
+      pn.innerHTML = msg;
+    }
+    var tot = el('sc-pay-total'), det = el('sc-pay-detail');
+    if (tot) tot.textContent = commaJs(info.payTotal) + '원';
+    if (det) det.textContent = '기본급 ' + commaJs(info.basePay) + '원' + (info.allowTotal ? ' + 수당 ' + commaJs(info.allowTotal) + '원' : '') + ' · 지급일 ' + info.payDay + ' · ' + info.payMethod;
+    var st = el('sc-status');
+    if (st) {
+      var miss = [];
+      if (!String(sc.workerName || '').trim()) miss.push('근로자 성명');
+      if (!sc.workerBirth) miss.push('생년월일');
+      if (!String(sc.workerAddr || '').trim()) miss.push('주소');
+      if (!sc.startTime || !sc.endTime) miss.push('근무 시각');
+      if (!(num(sc.weeklyHours) > 0)) miss.push('1주 소정근로시간');
+      if (!String(sc.workDays || '').trim()) miss.push('근무요일');
+      if (sc.basePay === '' || sc.basePay == null) miss.push('기본급');
+      if (!String(sc.payDay || '').trim()) miss.push('임금 지급일');
+      if (!sc.signDate) miss.push('계약 작성일자');
+      if (miss.length) st.innerHTML = '<div class="banner warn"><b>계약서 필수 항목이 비어 있습니다:</b> ' + esc(miss.join(', ')) + ' — 비어 있어도 미리보기·출력은 가능하며 빈칸(서명 시 기재 등)으로 표시됩니다.</div>';
+      else st.innerHTML = '<div class="banner ok"><b>근로계약서 필수 항목이 입력되었습니다.</b> 「근로기준법」 제17조 필수 기재사항(임금 구성·계산방법·지급방법, 소정근로시간, 휴일, 연차 유급휴가, 취업 장소와 업무)이 문서에 반영됩니다.</div>';
+    }
+  }
+
+  function commaJs(n) {
+    var v = Math.round(Number(n) || 0);
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  function refreshStaffContract(opt) {
+    opt = opt || {};
+    if (opt.syncInputs) syncContractInputs();
+    if (opt.allowList) renderAllowList();
+    renderStaffContractParts();
+    renderStaffFair();
+    renderStaffPreview();
+  }
+
+  function onStaffContractFieldChange(path, val, opt) {
+    opt = opt || {};
+    var s = S.staff, sc = s.sc;
+    if (path.indexOf('ins.') === 0) {
+      setPath(sc, path, !!val);
+      sc.insEdited = true;
+    } else if (path === 'kind') {
+      sc.kind = val;
+      if (val === '무기계약') sc.workNature = sc.natureEdited ? sc.workNature : '상시근무';
+      if (val.indexOf('대체') === 0 && !sc.probationManual) sc.probation = '미적용';
+      autoStaffContract();
+      syncContractInputs();
+    } else if (path === 'workNature') {
+      sc.workNature = val;
+      sc.natureEdited = val !== '상시근무';
+      if (val === '초단시간') {
+        if (!sc.insEdited) sc.ins = { employment: false, pension: false, health: false, ltc: false, accident: true };
+        if (!sc.probationManual) sc.probation = '미적용';
+      } else if (val === '상시근무' || val === '단시간' || val === '방학중 비상시근무') {
+        if (!sc.insEdited && sc.ins && (!sc.ins.employment || !sc.ins.pension || !sc.ins.health)) {
+          sc.ins = { employment: true, pension: true, health: true, ltc: true, accident: true };
+        }
+      }
+      autoStaffContract();
+      syncContractInputs();
+    } else if (path === 'probation') {
+      sc.probation = val;
+      sc.probationManual = true;
+    } else if (path === 'startTime' || path === 'endTime' || path === 'workDays') {
+      sc[path] = val;
+      sc.timeEdited = true;
+    } else if (path === 'weeklyHours') {
+      sc.weeklyHours = val === '' ? '' : num(val);
+      sc.timeEdited = true;
+      if (!sc.natureEdited) autoStaffContract();
+      syncContractInputs();
+    } else if (path === 'probationMonths' || path === 'basePay' || path === 'holidayBonus' || path === 'annualBonus') {
+      sc[path] = val === '' ? '' : num(val);
+    } else {
+      sc[path] = val;
+    }
+    refreshStaffContract({ syncInputs: path !== 'workerName' && path !== 'workerAddr' && path !== 'bank' && path !== 'account' && path !== 'workerPhone' && path !== 'orgAddr' && path !== 'orgPhone' });
+  }
+
+  function onStaffPrescreenChange(key, val) {
+    if (!S.staff.ps) S.staff.ps = {};
+    S.staff.ps[key] = !!val;
+    renderStaffPrescreen();
+  }
+
+  function currentContractModel() {
+    var s = S.staff;
+    if (s.sc.contractView === 'pledge') return lastStaffModels.pledge;
+    if (s.sc.contractView === 'disq') return lastStaffModels.disq;
+    if (s.sc.contractView === 'exclusion') return lastStaffModels.exclusion;
+    if (s.sc.contractView === 'fair') return lastStaffModels.fair;
+    return lastStaffModels.contract;
+  }
+  function printStaffContractDoc() {
+    var model = currentContractModel();
+    if (!model || !model.length) { toast('문서를 만들 수 없습니다.'); return; }
+    el('print-root').innerHTML = DOC.modelToSheetHtml(model);
+    window.print();
+  }
+  function staffContractFileBase() {
+    var names = { contract: '표준근로계약서', pledge: '면접위원서약서', disq: '채용결격사유확인서', exclusion: '비위면직자취업제한체크리스트', fair: '공정수당적정임금안내' };
+    var v = S.staff.sc.contractView || 'contract';
+    return (names[v] || '표준근로계약서') + '_' + (S.staff.job || '직종') + '_' + S.staff.noticeNo;
+  }
+  function dlStaffContract(kind) {
+    var model = currentContractModel();
+    var base = staffContractFileBase();
+    try {
+      if (kind === 'doc') { downloadText(base + '.doc', DOC.modelToDocFile(model, base), 'application/msword'); toast('Word(.doc) 파일을 내려받았습니다.'); }
+      else if (kind === 'docx') { downloadU8(base + '.docx', DOC.modelToDocxU8(model), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'); toast('워드(.docx) 파일을 내려받았습니다.'); }
+      else if (kind === 'hwpx') { downloadU8(base + '.hwpx', DOC.modelToHwpxU8(model), 'application/hwp+zip'); toast('한글(.hwpx) 파일을 내려받았습니다.'); }
+    } catch (e) {
+      console.error(e);
+      toast('파일 생성 중 문제가 생겼습니다: ' + e.message, 'err');
+    }
+  }
+
+  /* =====================================================================
+     탭3 — 늘봄학교 외부강사 (위수탁 계약서·서류)
+     ===================================================================== */
+  function defaultNeulbom() {
+    return {
+      kind: 'personal',
+      org: '만천초등학교', headTitle: '학교장', orgAddr: '', orgPhone: '',
+      program: '', grade: '', place: '',
+      days: '', time: '',
+      start: '2027-03-03', end: '2028-02-15',
+      sessions: '', hours: '', perWeek: '', minutes: '90',
+      payMode: 'hour', rate: 40000, students: '',
+      tName: '', tBirth: '', tAddr: '', tPhone: '', bank: '', account: '',
+      cName: '', cCeo: '', cBizNo: '', cAddr: '', cPhone: '',
+      signDate: TODAY, special: '', minStudents: '8', subDays: '15',
+      checklist: {}, docView: 'contract'
+    };
+  }
+
+  function nbf(n, k) { return n == null ? '' : n; }
+
+  function neulbomShellHtml() {
+    var n = S.neulbom;
+    var checks = D.NEULBOM.checklist.map(function (c) {
+      var on = !!(n.checklist && n.checklist[c.id]);
+      return '<label class="check-item' + (on ? ' on' : '') + '" data-nbc-item="' + c.id + '">' +
+        '<input type="checkbox" data-nbc="' + c.id + '"' + (on ? ' checked' : '') + '>' +
+        '<span class="ci-body"><b>' + esc(c.title) + '</b><small>' + esc(c.desc) + '</small></span></label>';
+    }).join('');
+    return '' +
+      '<div class="card">' +
+      '  <div class="card-head"><h2><span class="step-no">1</span>위탁 유형 · 기관·프로그램 정보</h2>' +
+      '    <div class="legend"><span class="pill req-pill">노란 칸 = 꼭</span><span class="pill opt-pill">연두 칸 = 알면 넣어요</span></div></div>' +
+      '  <p class="hint">근거: 만천초등학교 「2027학년도 돌봄·방과후 운영 계획」·「2027학년도 돌봄·방과후 개인 위탁 외부 강사 채용 계획」 · 강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 85(개인위탁 계약서)·113(업체 위탁 용역표준계약서)·86·87·91·92(서약·동의서) 기준. 입력한 내용은 서버로 전송되지 않고 <b>이 브라우저 안에서만</b> 문서로 만들어지며 저장되지 않습니다.</p>' +
+      '  <div class="form-grid cols-4">' +
+      '    <label class="field req"><span>위탁 유형</span><select data-nbf="kind">' +
+      '      <option value="personal"' + optSelected('personal', n.kind) + '>개인 위탁강사 (사업소득 3.3%)</option>' +
+      '      <option value="company"' + optSelected('company', n.kind) + '>업체(기관) 위수탁</option>' +
+      '    </select></label>' +
+      '    <label class="field req span-2"><span>학교명</span><input type="text" data-nbf="org" value="' + esc(nbf(n.org)) + '" placeholder="예: 만천초등학교"></label>' +
+      '    <label class="field req"><span>기관장 직위</span><input type="text" data-nbf="headTitle" value="' + esc(nbf(n.headTitle)) + '" placeholder="예: 학교장"></label>' +
+      '    <label class="field opt span-2"><span>학교 주소</span><input type="text" data-nbf="orgAddr" value="' + esc(nbf(n.orgAddr)) + '" placeholder="예: 강원특별자치도 춘천시 동면 …"></label>' +
+      '    <label class="field opt span-2"><span>학교 전화</span><input type="text" data-nbf="orgPhone" value="' + esc(nbf(n.orgPhone)) + '" placeholder="예: 033-000-0000"></label>' +
+      '    <label class="field req span-2"><span>프로그램명</span><input type="text" data-nbf="program" value="' + esc(nbf(n.program)) + '" placeholder="예: 피클볼"></label>' +
+      '    <label class="field opt"><span>대상 학년</span><input type="text" data-nbf="grade" value="' + esc(nbf(n.grade)) + '" placeholder="예: 3~6학년"></label>' +
+      '    <label class="field opt"><span>운영 장소</span><input type="text" data-nbf="place" value="' + esc(nbf(n.place)) + '" placeholder="예: 체육관"></label>' +
+      '    <label class="field req span-2"><span>지도 요일</span><input type="text" data-nbf="days" value="' + esc(nbf(n.days)) + '" placeholder="예: 매주 화·목"></label>' +
+      '    <label class="field req span-2"><span>지도 시간</span><input type="text" data-nbf="time" value="' + esc(nbf(n.time)) + '" placeholder="예: 14:00~15:30"></label>' +
+      '    <label class="field req"><span>계약 시작일</span><input type="date" data-nbf="start" value="' + esc(nbf(n.start)) + '"></label>' +
+      '    <label class="field req"><span>계약 종료일</span><input type="date" data-nbf="end" value="' + esc(nbf(n.end)) + '"></label>' +
+      '    <label class="field req"><span>계약 작성일자</span><input type="date" data-nbf="signDate" value="' + esc(nbf(n.signDate)) + '"></label>' +
+      '    <label class="field opt"><span>폐강 기준 인원 (명)</span><input type="number" min="1" step="1" data-nbf="minStudents" value="' + esc(nbf(n.minStudents)) + '"></label>' +
+      '    <label class="field req"><span>총 회차 (회)</span><input type="number" min="0" step="1" data-nbf="sessions" value="' + esc(nbf(n.sessions)) + '" placeholder="예: 20"></label>' +
+      '    <label class="field req"><span>총 시수 (시간)</span><input type="number" min="0" step="0.5" data-nbf="hours" value="' + esc(nbf(n.hours)) + '" placeholder="예: 30"></label>' +
+      '    <label class="field opt"><span>주당 시수 (시간)</span><input type="number" min="0" step="0.5" data-nbf="perWeek" value="' + esc(nbf(n.perWeek)) + '" placeholder="예: 2"></label>' +
+      '    <label class="field opt"><span>1차시 (분)</span><input type="number" min="0" step="5" data-nbf="minutes" value="' + esc(nbf(n.minutes)) + '" placeholder="예: 40"></label>' +
+      '    <label class="field req"><span>강사료 단가 방식</span><select data-nbf="payMode">' +
+      '      <option value="hour"' + optSelected('hour', n.payMode) + '>시간당 (단가 × 총 시수)</option>' +
+      '      <option value="student"' + optSelected('student', n.payMode) + '>1인당 (단가 × 수강인원 × 회차)</option>' +
+      '      <option value="month"' + optSelected('month', n.payMode) + '>월정액 (단가 × 계약 개월)</option>' +
+      '    </select></label>' +
+      '    <label class="field req"><span>강사료 단가 (원 · 시간당 최대 40,000)</span><input type="number" min="0" step="1000" data-nbf="rate" value="' + esc(nbf(n.rate)) + '" placeholder="예: 40000"></label>' +
+      '    <label class="field opt"><span>수강 인원 (1인당 모드)</span><input type="number" min="0" step="1" data-nbf="students" value="' + esc(nbf(n.students)) + '" placeholder="예: 15"></label>' +
+      '    <label class="field opt"><span>대체강사 운용 한도 (일)</span><input type="number" min="0" step="1" data-nbf="subDays" value="' + esc(nbf(n.subDays)) + '"></label>' +
+      '    <label class="field opt span-4"><span>특약사항 (계약서에 그대로 반영 · 선택)</span><textarea rows="2" data-nbf="special" placeholder="예: 방학 중 운영 없음, 재료비는 수강생 부담">' + esc(nbf(n.special)) + '</textarea></label>' +
+      '  </div>' +
+      '  <div class="banner info" id="nb-kind-note"></div>' +
+      '  <div id="nb-summary"></div>' +
+      '  <p class="hint" id="nb-tax-note"></p>' +
+      '  <div id="nb-fee-note"></div>' +
+      '</div>' +
+
+      '<div class="card">' +
+      '  <h2><span class="step-no">2</span>위탁 강사 정보 <small class="muted">(저장 안 함 · 주민등록번호 입력칸 없음)</small></h2>' +
+      '  <p class="hint">이 카드의 값은 <b>localStorage에 저장하지 않습니다.</b> 브라우저를 닫으면 사라지므로 필요하면 별도로 보관하세요. 주민등록번호는 입력하지 않고 <b>서명 시 자필 기재</b>입니다.</p>' +
+      '  <div id="nb-personal-box">' +
+      '    <div class="form-grid cols-4">' +
+      '      <label class="field req span-2"><span>강사 성명</span><input type="text" data-nbf="tName" value="' + esc(nbf(n.tName)) + '" placeholder="예: 홍길동"></label>' +
+      '      <label class="field req"><span>생년월일</span><input type="date" data-nbf="tBirth" value="' + esc(nbf(n.tBirth)) + '"></label>' +
+      '      <label class="field opt"><span>연락처</span><input type="text" data-nbf="tPhone" value="' + esc(nbf(n.tPhone)) + '" placeholder="예: 010-0000-0000"></label>' +
+      '      <label class="field req span-2"><span>주소</span><input type="text" data-nbf="tAddr" value="' + esc(nbf(n.tAddr)) + '" placeholder="예: 강원특별자치도 춘천시 …"></label>' +
+      '      <label class="field opt"><span>은행</span><input type="text" data-nbf="bank" value="' + esc(nbf(n.bank)) + '" placeholder="예: 농협"></label>' +
+      '      <label class="field opt"><span>계좌번호</span><input type="text" data-nbf="account" value="' + esc(nbf(n.account)) + '" placeholder="예: 000-0000-0000"></label>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div id="nb-company-box" class="hidden">' +
+      '    <div class="form-grid cols-4">' +
+      '      <label class="field req span-2"><span>업체·기관명</span><input type="text" data-nbf="cName" value="' + esc(nbf(n.cName)) + '" placeholder="예: (주)○○교육"></label>' +
+      '      <label class="field req"><span>대표자</span><input type="text" data-nbf="cCeo" value="' + esc(nbf(n.cCeo)) + '" placeholder="예: 김대표"></label>' +
+      '      <label class="field opt"><span>사업자등록번호</span><input type="text" data-nbf="cBizNo" value="' + esc(nbf(n.cBizNo)) + '" placeholder="000-00-00000"></label>' +
+      '      <label class="field req span-2"><span>업체 주소</span><input type="text" data-nbf="cAddr" value="' + esc(nbf(n.cAddr)) + '" placeholder="예: 서울특별시 …"></label>' +
+      '      <label class="field opt span-2"><span>전화번호</span><input type="text" data-nbf="cPhone" value="' + esc(nbf(n.cPhone)) + '" placeholder="예: 02-000-0000"></label>' +
+      '    </div>' +
+      '  </div>' +
+      '</div>' +
+
+      '<div class="card">' +
+      '  <div class="card-head"><h2><span class="step-no">3</span>채용·계약 필수 체크리스트</h2><span class="count-badge" id="nb-check-status"></span></div>' +
+      '  <div class="checklist" id="nb-checklist">' + checks + '</div>' +
+      '  <p class="hint">2027학년도 돌봄·방과후 운영 계획 Ⅵ.4·Ⅵ.5 기준: 개인위탁 강사는 1차 서류(지원서·제안서·자기소개서·교재교구 활용계획서·최종학력증명서·성범죄 및 아동학대관련범죄 전력 조회 동의서·개인정보 동의서·행정정보공동이용 사전동의서·강사 활동 확인서 및 자격증 사본), 계약 시 위수탁 계약서 2부·채용신체검사서(흉부 X-ray 포함)·통장 사본·신분증 사본·청렴 서약서·잠복결핵감염검진확인서·교육의 중립성 준수 서약서를 제출합니다. 업체(기관) 위탁도 실제로 학생을 지도하는 업체 소속 강사에 대해 같은 확인 절차를 거칩니다.</p>' +
+      '</div>' +
+
+      '<div class="card">' +
+      '  <h2><span class="step-no">4</span>문서 생성 · 출력</h2>' +
+      '  <div class="doc-toolbar">' +
+      '    <div class="seg" role="tablist" aria-label="늘봄 문서 선택">' +
+      '      <button type="button" class="seg-btn active" data-nb-doc-view="contract">위수탁 계약서</button>' +
+      '      <button type="button" class="seg-btn" data-nb-doc-view="pledge">서약서·동의서(안내)</button>' +
+      '      <button type="button" class="seg-btn" data-nb-doc-view="pay">강사료 산출·지급 내역서</button>' +
+      '      <button type="button" class="seg-btn" data-nb-doc-view="notice">2027 채용공고문(안)</button>' +
+      '      <button type="button" class="seg-btn" data-nb-doc-view="eval">서류·면접 평가표</button>' +
+      '    </div>' +
+      '    <div class="btn-row">' +
+      '      <button type="button" class="btn primary" id="nb-print">🖨 인쇄 / PDF 저장</button>' +
+      '      <button type="button" class="btn" id="nb-dl-doc">Word (.doc)</button>' +
+      '      <button type="button" class="btn" id="nb-dl-docx">워드 (.docx)</button>' +
+      '      <button type="button" class="btn" id="nb-dl-hwpx">한글 (.hwpx)</button>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div class="preview-frame"><div id="nb-doc-preview"></div></div>' +
+      '</div>' +
+      neulbomGuideCardHtml();
+  }
+
+  function renderNeulbomPreview() {
+    var n = S.neulbom;
+    var c = DOC.neulbomCalc(n);
+    lastNeulbomCalc = c;
+    lastNeulbomModels.contract = DOC.buildNeulbomContract(n, c);
+    lastNeulbomModels.pledge = DOC.buildNeulbomPledge(n, c);
+    lastNeulbomModels.pay = DOC.buildNeulbomPay(n, c);
+    lastNeulbomModels.notice = DOC.buildNeulbomNotice(n, c);
+    lastNeulbomModels.eval = DOC.buildNeulbomEval(n, c);
+    var box = el('nb-doc-preview');
+    if (box) {
+      var model = n.docView === 'pledge' ? lastNeulbomModels.pledge : n.docView === 'pay' ? lastNeulbomModels.pay : n.docView === 'notice' ? lastNeulbomModels.notice : n.docView === 'eval' ? lastNeulbomModels.eval : lastNeulbomModels.contract;
+      box.innerHTML = DOC.modelToSheetHtml(model);
+    }
+    qsa('#tab-neulbom [data-nb-doc-view]').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-nb-doc-view') === n.docView);
+    });
+  }
+
+  function renderNeulbomSummary() {
+    var n = S.neulbom;
+    var c = DOC.neulbomCalc(n);
+    lastNeulbomCalc = c;
+    var note = el('nb-kind-note');
+    if (note) {
+      if (c.isPersonal) note.innerHTML = '<b>개인 위탁강사</b> — 학교장과 강사가 1:1로 <b>늘봄학교 프로그램 위수탁 계약서(개인위탁, 서식 85)</b>를 체결합니다. 강사료는 <b>사업소득 3.3%</b>(소득세 3% + 지방소득세 소득세의 10%)를 원천징수한 뒤 지급합니다.';
+      else note.innerHTML = '<b>업체(기관) 위수탁</b> — 지방계약법에 따른 <b>용역 표준 계약서(서식 113)</b> 방식이며, 강사료는 일반적으로 <b>부가가치세 과세(세금계산서 발행)</b> 대상으로 3.3% 사업소득 원천징수 대상이 아닙니다. 아래 3.3% 계산은 참고용입니다.';
+    }
+    var sum = el('nb-summary');
+    if (sum) {
+      sum.innerHTML = '<div class="summary-cards">' +
+        '<div class="sum-card pay"><span>예상 총 강사료</span><strong id="nb-gross">' + commaJs(c.gross) + '원</strong><small>' + esc(c.payModeLabel + ' ' + commaJs(c.rate) + '원' + (c.months ? ' · 약 ' + c.months + '개월' : '')) + '</small></div>' +
+        '<div class="sum-card deduct"><span>원천징수 3.3% (소득세 3% + 지방소득세)</span><strong id="nb-tax">' + commaJs(c.totalTax) + '원</strong><small>소득세 ' + commaJs(c.incomeTax) + '원 + 지방소득세 ' + commaJs(c.localTax) + '원 (10원 미만 절사)</small></div>' +
+        '<div class="sum-card net"><span>실지급액</span><strong id="nb-net">' + commaJs(c.net) + '원</strong><small>예상 총 강사료 − 원천징수 합계 · ' + (c.totalDays || 0) + '일 · 총 ' + c.sessions + '회 / ' + commaJs(c.hours) + '시간</small></div>' +
+        '</div>';
+    }
+    var feeNote = el('nb-fee-note');
+    if (feeNote) {
+      var warns = [];
+      if (c.rate > (c.rateCap || 40000)) warns.push('시간당 강사료 단가 ' + commaJs(c.rate) + '원이 상한 40,000원을 초과합니다 — 시간당 강사료 최대 40,000원을 초과할 수 없습니다(2027 운영 계획 Ⅶ.1.다).');
+      if (c.students > (c.maxStudents || 20)) warns.push('수강 인원이 ' + c.students + '명입니다 — 강좌별 최대 수강 인원은 20명 이내입니다.');
+      if (c.students > 0 && c.students < (c.minOpen || 8)) warns.push('수강 인원이 ' + c.students + '명입니다 — 반별 수강 신청 인원이 8명 미만이면 폐강 조건에 해당합니다(강사가 운영을 원할 경우 가능하나 학생 1인당 강사료 40,000원 초과 불가).');
+      feeNote.innerHTML = (warns.length ? '<div class="banner warn"><b>확인 필요:</b> ' + esc(warns.join(' ')) + '</div>' : '') +
+        '<div class="banner info"><b>수용비·수강료 기준:</b> 수용비 ' + commaJs(c.feePerStudent || 900) + '원(강사료의 5% 이내, 수강 학생 1인당 부담) · 수강료 = 강사료 + 도서구입비 + 재료구입비 + 수용비 · ' + esc(D.NEULBOM.feeNote) + ' 폐강 기준: 반별 8명 미만, 최대 수강 인원 20명 이내.</div>';
+    }
+    var taxNote = el('nb-tax-note');
+    if (taxNote) {
+      taxNote.innerHTML = c.isPersonal
+        ? '계산식: 소득세 = 예상 총 강사료 × 3%(10원 미만 절사), 지방소득세 = 소득세 × 10%(10원 미만 절사). ' + (c.gross ? '산출 내역 — ' + esc(c.breakdown) : '단가·시수(또는 인원·회차)를 입력하면 자동 계산됩니다.')
+        : '업체(기관) 위탁은 세금계산서(부가가치세 별도)로 정산하는 경우가 일반적입니다. ' + (c.gross ? '산출 내역 — ' + esc(c.breakdown) : '단가·시수(또는 인원·회차)를 입력하면 참고 금액을 계산합니다.');
+    }
+    var cs = el('nb-check-status');
+    if (cs) {
+      var total = D.NEULBOM.checklist.length, done = 0;
+      D.NEULBOM.checklist.forEach(function (it) { if (n.checklist && n.checklist[it.id]) done++; });
+      cs.textContent = '확인 ' + done + ' / ' + total;
+      qsa('#tab-neulbom [data-nbc-item]').forEach(function (lab) {
+        var id = lab.getAttribute('data-nbc-item');
+        var on = !!(n.checklist && n.checklist[id]);
+        lab.classList.toggle('on', on);
+        var inp = lab.querySelector('input');
+        if (inp && inp.checked !== on) inp.checked = on;
+      });
+    }
+    var pbox = el('nb-personal-box'), cbox = el('nb-company-box');
+    if (pbox) pbox.classList.toggle('hidden', !c.isPersonal);
+    if (cbox) cbox.classList.toggle('hidden', c.isPersonal);
+    renderNeulbomPreview();
+  }
+  var lastNeulbomCalc = null;
+  var lastNeulbomModels = { contract: [], pledge: [], pay: [], notice: [], eval: [] };
+
+  function neulbomFieldChange(field, val) {
+    var n = S.neulbom;
+    if (field === 'kind') { n.kind = val; renderNeulbomSummary(); return; }
+    if (['sessions', 'hours', 'perWeek', 'minutes', 'rate', 'students', 'minStudents', 'subDays'].indexOf(field) >= 0) {
+      n[field] = val === '' ? '' : Number(val);
+    } else {
+      n[field] = val;
+    }
+    renderNeulbomSummary();
+  }
+
+  function neulbomCheckChange(id, val) {
+    var n = S.neulbom;
+    if (!n.checklist) n.checklist = {};
+    n.checklist[id] = !!val;
+    renderNeulbomSummary();
+  }
+
+  function bindNeulbomEvents() {
+    var panel = el('tab-neulbom');
+    panel.addEventListener('change', function (ev) {
+      var tg = ev.target;
+      var f = tg.getAttribute && tg.getAttribute('data-nbf');
+      if (f) { neulbomFieldChange(f, readInput(tg)); return; }
+      var ck = tg.getAttribute && tg.getAttribute('data-nbc');
+      if (ck) { neulbomCheckChange(ck, tg.checked); return; }
+    });
+    panel.addEventListener('input', function (ev) {
+      var tg = ev.target;
+      var f = tg.getAttribute && tg.getAttribute('data-nbf');
+      if (!f) return;
+      if (tg.type === 'checkbox' || tg.tagName === 'SELECT' || tg.type === 'date' || tg.type === 'number') return;
+      S.neulbom[f] = tg.value;
+      renderNeulbomSummary();
+    });
+    panel.addEventListener('click', function (ev) {
+      var tg = ev.target.closest ? ev.target.closest('button') : null;
+      if (!tg) return;
+      var n = S.neulbom;
+      if (tg.hasAttribute('data-nb-doc-view')) {
+        n.docView = tg.getAttribute('data-nb-doc-view');
+        renderNeulbomPreview();
+        return;
+      }
+      switch (tg.id) {
+        case 'nb-print': {
+          var model = n.docView === 'pledge' ? lastNeulbomModels.pledge : n.docView === 'pay' ? lastNeulbomModels.pay : n.docView === 'notice' ? lastNeulbomModels.notice : n.docView === 'eval' ? lastNeulbomModels.eval : lastNeulbomModels.contract;
+          el('print-root').innerHTML = DOC.modelToSheetHtml(model);
+          window.print();
+          break;
+        }
+        case 'nb-dl-doc': dlNeulbom('doc'); break;
+        case 'nb-dl-docx': dlNeulbom('docx'); break;
+        case 'nb-dl-hwpx': dlNeulbom('hwpx'); break;
+        default: break;
+      }
+    });
+  }
+
+  function neulbomCurrentModel() {
+    var n = S.neulbom;
+    if (n.docView === 'pledge') return lastNeulbomModels.pledge;
+    if (n.docView === 'pay') return lastNeulbomModels.pay;
+    if (n.docView === 'notice') return lastNeulbomModels.notice;
+    if (n.docView === 'eval') return lastNeulbomModels.eval;
+    return lastNeulbomModels.contract;
+  }
+  function neulbomFileBase() {
+    var n = S.neulbom;
+    var names = { contract: (n.kind === 'company' ? '돌봄방과후위탁계약서_업체' : '돌봄방과후위탁계약서_개인'), pledge: '돌봄방과후서약서_동의서', pay: '돌봄방과후강사료산출내역서', notice: '2027돌봄방과후채용공고문', eval: '2027돌봄방과후평가표' };
+    return (names[n.docView] || '늘봄위탁계약서') + '_' + (n.program || '프로그램');
+  }
+  function dlNeulbom(kind) {
+    var model = neulbomCurrentModel();
+    var base = neulbomFileBase();
+    try {
+      if (kind === 'doc') { downloadText(base + '.doc', DOC.modelToDocFile(model, base), 'application/msword'); toast('Word(.doc) 파일을 내려받았습니다.'); }
+      else if (kind === 'docx') { downloadU8(base + '.docx', DOC.modelToDocxU8(model), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'); toast('워드(.docx) 파일을 내려받았습니다.'); }
+      else if (kind === 'hwpx') { downloadU8(base + '.hwpx', DOC.modelToHwpxU8(model), 'application/hwp+zip'); toast('한글(.hwpx) 파일을 내려받았습니다.'); }
+    } catch (e) {
+      console.error(e);
+      toast('파일 생성 중 문제가 생겼습니다: ' + e.message, 'err');
+    }
+  }
+
+  /* =====================================================================
+     탭2 — 공정수당 · 적정임금 점검 (2026. 12. 지급 요령)
+     ===================================================================== */
+  function fairCardHtml() {
+    return '' +
+      '<div class="card" id="s-fair-card">' +
+      '  <h2><span class="step-no">7</span>공정수당 · 적정임금 점검 <small class="muted">(2026. 12. 지급 요령)</small></h2>' +
+      '  <p class="hint">근거: 「교육공무직 공정수당 및 적정임금 등 지급 요령」(강원특별자치도교육청, 2026. 12., 행정국 학교지원과) · 「공공부문 비정규직 처우개선 가이드라인」. 위 <b>2·6단계</b> 입력값(근로계약 형태·기간·1주 소정근로시간·기본급·수당)으로 자동 판정합니다.</p>' +
+      '  <div id="s-fair-result"></div>' +
+      '  <details class="salary-details"><summary>📋 2027년 공정수당 지급표 · 적정임금 직종별 보전액 · 초단시간 주휴/연차수당 기준 보기</summary><div id="s-fair-ref"></div></details>' +
+      '</div>';
+  }
+
+  function renderStaffFair() {
+    var box = el('s-fair-result');
+    if (!box) return;
+    var s = S.staff, FAIR = D.FAIR;
+    var f = DOC.fairStaffCalc(s, s.sc);
+    var allowCls = f.allowanceEligible ? 'ok' : 'info';
+    var html = '' +
+      '<div class="summary-cards">' +
+      '  <div class="sum-card pay"><span>공정수당 예상</span><strong id="sf-allow">' + (f.allowanceEligible ? commaJs(f.allowanceAmount) + '원' : '대상 아님') + '</strong><small>' + esc(f.allowanceEligible ? f.allowanceBracket : f.allowanceReason) + '</small></div>' +
+      '  <div class="sum-card deduct"><span>2027년 적정임금 (월, ' + (f.monthlyHours ? commaJs(f.monthlyHours) + '시간' : '-') + ')</span><strong id="sf-adequate">' + (f.adequateApplicable && f.monthlyHours ? commaJs(f.adequateMonthly) + '원' : '해당 없음') + '</strong><small>시급 12,626원(최저임금 10,700원 × 118%) × 월 임금 산정시간</small></div>' +
+      '  <div class="sum-card net"><span>적정임금 보전액 예상</span><strong id="sf-gap">' + (f.adequateApplicable && f.monthlyHours ? commaJs(f.adequateGap) + '원' : '-') + '</strong><small>' + (f.adequateApplicable ? (f.adequateGap > 0 ? '현재 월 임금 ' + commaJs(f.payTotal) + '원 → 적정임금까지 보전' : '현재 월 임금 ' + commaJs(f.payTotal) + '원 — 적정임금 이상') : '무기계약직은 적정임금 대상 아님') + '</small></div>' +
+      '</div>' +
+      '<div class="banner ' + allowCls + '"><b>공정수당(1년 미만 기간제):</b> ' + esc(f.allowanceEligible ? f.allowanceCalc : f.allowanceReason) + '</div>';
+    if (f.allowanceEligible) html += '<p class="hint">공정수당은 계약 만료 시 일시 지급(퇴직 후 14일 이내 원칙)이며 임금이 아닙니다(소득세법상 퇴직소득). 1년 이상 계약 전환 등으로 퇴직금 지급 대상이 되면 미지급, 1년 이상 계약인데 임의 사직 등으로 1년 미만 근무한 경우도 미지급입니다.</p>';
+    if (f.adequateApplicable && f.monthlyHours) {
+      html += '<div class="banner info"><b>적정임금(모든 기간제):</b> 「' + esc(f.job) + '」 직종별 보전액(2026년 보수 기준, 근속수당 미적용 시, 전일제)은 ' + (f.jobRate ? (f.jobRate.gap ? commaJs(f.jobRate.gap) + '원' : '없음') + ' (' + esc(f.jobRate.type) + ')' : '표에 없는 직종 — 기본급+근속수당+정액급식비+직무관련수당 합계로 판정') + '. 2027. 1. 1.부터 적용(학교·기관 동일)이며 보전액은 통상임금에 해당합니다.</div>';
+    }
+    if (f.isUltra) {
+      html += '<div class="banner warn"><b>초단시간(주 15시간 미만) 주휴수당 예상:</b> 12,626원(또는 해당 시급) × 1일 평균 ' + f.ultraDailyAvg + '시간(' + commaJs(f.weeklyHours) + '시간 ÷ ' + f.workDays + '일) = <b>' + commaJs(f.ultraWeekly) + '원</b> — 2027. 1. 1.(기관)·2027. 3. 1.(학교)부터 산정, 임금 지급일에 정기 지급. 연차수당 = 적정임금(또는 시급) × 1일 평균 근로시간 × 미사용일수.</div>';
+    }
+    html += '<p class="hint">계약서 「6. 근로계약서 · 채용서류 작성」의 문서 선택에서 <b>공정수당·적정임금 안내</b>를 고르면 이 내용을 A4 문서(.hwpx/.docx/.doc/인쇄)로 만들 수 있습니다.</p>';
+    box.innerHTML = html;
+
+    var ref = el('s-fair-ref');
+    if (ref) {
+      var t1 = '<table class="grid-table"><thead><tr><th>근무기간(1주 40시간 기준)</th><th class="num">공정수당</th></tr></thead><tbody>' +
+        FAIR.allowanceTable.map(function (r) { return '<tr><td>' + esc(r.label) + '</td><td class="num">' + commaJs(r.amount) + '원</td></tr>'; }).join('') + '</tbody></table>';
+      var t2 = '<table class="grid-table"><thead><tr><th>직종</th><th>구분</th><th class="num">최저임금 해당 항목 총액</th><th class="num">적정임금</th><th class="num">보전액</th></tr></thead><tbody>' +
+        Object.keys(FAIR.jobRates).map(function (k) { var r = FAIR.jobRates[k]; return '<tr><td>' + esc(k) + '</td><td>' + esc(r.type) + '</td><td class="num">' + commaJs(r.base) + '</td><td class="num">' + commaJs(r.adequate) + '</td><td class="num">' + (r.gap ? commaJs(r.gap) : '없음') + '</td></tr>'; }).join('') + '</tbody></table>';
+      var t3 = '<table class="grid-table"><thead><tr><th>직종</th><th>1주(월 임금 산정시간)</th><th class="num">기본급</th><th class="num">정액급식비</th><th class="num">총액</th><th class="num">적정임금</th><th class="num">보전액</th></tr></thead><tbody>' +
+        FAIR.specialOpTable.map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td class="num">' + commaJs(r[2]) + '</td><td class="num">' + commaJs(r[3]) + '</td><td class="num">' + commaJs(r[4]) + '</td><td class="num">' + commaJs(r[5]) + '</td><td class="num">' + commaJs(r[6]) + '</td></tr>'; }).join('') + '</tbody></table>';
+      ref.innerHTML = '<h3>2027년 공정수당 지급표</h3>' + t1 +
+        '<p class="hint">(초)단시간은 소정 근로시간 비례(원단위 절사), 1개월 미만은 382,000원을 달력상 총일수 기준 일할계산, 방학중 비상시는 방학 포함 산정, 동일 기관 연내 2회 이상 채용은 연도별 계약기간 합산.</p>' +
+        '<h3>직종별 적정임금 보전액 (2026년 보수 기준, 근속수당 미적용 시, 월 기준)</h3>' + t2 +
+        '<h3>특수운영직군(청소원·당직전담원·열람실관리원) 시간별 보전액</h3>' + t3 +
+        '<h3>(기간제) 초단시간 주휴수당 · 연차수당</h3><ul class="small-ol">' + FAIR.ultraNote.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+        '<h3>대상 · 제외</h3>' + '<ul class="small-ol">' + FAIR.allowanceNote.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+        '<h3>적정임금 기준</h3>' + '<ul class="small-ol">' + FAIR.adequateNote.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+        '<h3>행정사항</h3>' + '<ul class="small-ol">' + FAIR.admin.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+    }
+  }
+
+  /* =====================================================================
+     탭3 — 2027 돌봄·방과후 채용 절차 안내 카드
+     ===================================================================== */
+  function neulbomGuideCardHtml() {
+    var NB = D.NEULBOM;
+    return '' +
+      '<div class="card" id="nb-guide-card">' +
+      '  <h2><span class="step-no">5</span>2027학년도 채용 절차 · 평가 기준 <small class="muted">(만천초 채용 계획 원문)</small></h2>' +
+      '  <p class="hint">근거: 「2027학년도 돌봄·방과후 운영 계획」 Ⅵ. 강사 모집 및 절차 · 「2027학년도 돌봄·방과후 개인 위탁 외부 강사 채용 계획」 Ⅱ. 강사 선발 과정. 아래 일정·배점은 만천초등학교 2027학년도 계획 기준입니다.</p>' +
+      '  <h3>강사 모집 세부 일정</h3>' +
+      '  <div class="table-scroll"><table class="grid-table"><thead><tr><th>구분</th><th>일정</th><th>비고</th></tr></thead><tbody>' +
+      NB.schedule.map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' +
+      '  <p class="hint">문의처: ' + esc(NB.contact) + ' · 계약기간 1년 이내, 강사 만족도 85% 이상 시 1회(2년 미만)에 한하여 연장 계약 가능. 채용 계약은 학교장과 강사 개인 간 계약, 근무시간은 1인 주당 15시간 미만(15시간 이상은 퇴직급여 대상).</p>' +
+      '  <h3>제출 서류</h3>' +
+      '  <div class="notes-grid">' +
+      '    <div class="note-box"><b>1차 서류 제출</b><ul class="small-ol">' + NB.applyDocs.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' +
+      '    <div class="note-box"><b>계약 시 구비서류</b><ul class="small-ol">' + NB.contractDocs.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' +
+      '    <div class="note-box"><b>지원 자격 · 결격</b><ul class="small-ol">' + NB.qualifications.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul><p class="hint">' + esc(NB.ineligible) + '</p></div>' +
+      '  </div>' +
+      '  <h3>평가 배점 — 서류 50% (제안서 평가) + 면접 50% (운영능력 평가)</h3>' +
+      '  <div class="table-scroll"><table class="grid-table"><thead><tr><th>구분</th><th>평가 항목</th><th>배점 기준</th><th class="num">배점</th></tr></thead><tbody>' +
+      NB.evalDoc.map(function (r) { return '<tr><td>1차 서류</td><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td class="num">' + esc(r[2]) + '</td></tr>'; }).join('') +
+      NB.evalInterview.map(function (r) { return '<tr><td>2차 면접</td><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td class="num">' + esc(r[2]) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' +
+      '  <p class="hint">서류점수 + 면접점수 총 <b>60점 미만은 과락</b>으로 불합격 처리, 동점 시 면접 점수가 높은 1인을 선발합니다. 심사위원은 학교장 및 업무담당자를 제외한 내부·외부위원으로 구성하며 청렴·보안 서약서를 제출합니다. 공고는 5일 이상, 응모자가 없으면 재공모(공고기간 3일)하되 1인 응모 시 재공모 없이 서류·면접 심사를 진행할 수 있습니다.</p>' +
+      '  <p class="hint"><b>수용비·수강료 기준:</b> ' + esc(NB.feeNote) + ' 폐강 기준은 반별 수강 신청 인원 8명 미만(단, 강사가 운영을 원할 경우 운영 가능하나 학생 1인당 강사료는 40,000원 초과 불가; 교육청·학교 예산 지원 시 8명 미만도 운영 가능), 강좌별 최대 수강 인원은 20명 이내입니다.</p>' +
+      '</div>';
+  }
+
+  /* =====================================================================
      초기화
      ===================================================================== */
   function switchTab(tab) {
@@ -1771,16 +2621,20 @@
     });
     el('tab-teacher').classList.toggle('hidden', tab !== 'teacher');
     el('tab-staff').classList.toggle('hidden', tab !== 'staff');
-    try { history.replaceState(null, '', tab === 'staff' ? '#staff' : '#teacher'); } catch (e) { /* ignore */ }
+    var nbPanel = el('tab-neulbom');
+    if (nbPanel) nbPanel.classList.toggle('hidden', tab !== 'neulbom');
+    try { history.replaceState(null, '', tab === 'staff' ? '#staff' : tab === 'neulbom' ? '#neulbom' : '#teacher'); } catch (e) { /* ignore */ }
   }
 
   function init() {
     S.teacher = defaultTeacher();
     S.staff = defaultStaff();
+    S.neulbom = defaultNeulbom();
     loadInstitution();
 
     el('tab-teacher').innerHTML = teacherShellHtml();
     el('tab-staff').innerHTML = staffShellHtml();
+    el('tab-neulbom').innerHTML = neulbomShellHtml();
 
     /* 읍면동 옵션 */
     var areaSel = el('cls-area');
@@ -1798,14 +2652,17 @@
 
     bindTeacherEvents();
     bindStaffEvents();
+    bindNeulbomEvents();
 
     qsa('.main-tab').forEach(function (b) {
       b.addEventListener('click', function () { switchTab(b.getAttribute('data-tab')); });
     });
-    switchTab(location.hash === '#staff' ? 'staff' : 'teacher');
+    switchTab(location.hash === '#staff' ? 'staff' : location.hash === '#neulbom' ? 'neulbom' : 'teacher');
 
     refreshTeacher({ rebuildBasic: true });
+    renderAllowList();
     refreshStaff({});
+    renderNeulbomSummary();
 
     /* 인쇄 후 정리 */
     window.addEventListener('afterprint', function () { /* print-root는 화면에서 숨김 상태 유지 */ });

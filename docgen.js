@@ -896,6 +896,831 @@
     return L.join('\n');
   }
 
+  /* ============================ 탭2: 근로계약서 · 채용서류 ============================ */
+  var SC_KIND_LABEL = {
+    '무기계약': '무기계약(기간의 정함 없음)',
+    '기간제': '기간제(기간의 정함이 있음)',
+    '대체(월급제)': '기간제 대체인력(월급제)',
+    '대체(일급제)': '기간제 대체인력(일급제)'
+  };
+  var SC_NATURE_LABEL = {
+    '상시근무': '상시근무',
+    '방학중 비상시근무': '방학중 비상시근무(방학 중 비근무)',
+    '단시간': '단시간근로자(주 15시간 이상 ~ 40시간 미만)',
+    '초단시간': '초단시간근로자(주 15시간 미만)'
+  };
+  var SC_INS_LABEL = { employment: '고용보험', pension: '국민연금', health: '건강보험', ltc: '장기요양보험', accident: '산업재해보상보험' };
+
+  function scNum(v) {
+    var n = Number(String(v == null ? '' : v).replace(/[,\s원]/g, ''));
+    return isFinite(n) ? n : 0;
+  }
+
+  function staffContractInfo(s, sc) {
+    sc = sc || {};
+    var org = safe(s.org, '○○초등학교');
+    var headTitle = safe(s.headTitle, '학교장');
+    var jobGroup = safe(s.jobGroup, '무기계약직종');
+    var job = safe(s.job, '○○직종');
+    var kind = sc.kind || (s.contractType === '무기' ? '무기계약' : '기간제');
+    var nature = sc.workNature || '상시근무';
+    var isFixed = kind !== '무기계약';
+    var isSub = kind.indexOf('대체') === 0;
+    var start = s.start || '', end = s.end || '';
+    var days = (start && end) ? diffDays(start, end) : null;
+    var contractDays = (isFixed && days != null) ? days + 1 : null;
+    var contractMonths = (isFixed && days != null) ? Math.round(days / 30.44 * 10) / 10 : null;
+    var weeklyHours = scNum(sc.weeklyHours);
+    var isUltra = nature === '초단시간' || (weeklyHours > 0 && weeklyHours < 15);
+    var isPart = !isUltra && (nature === '단시간' || (weeklyHours > 0 && weeklyHours < 40));
+    var probationOn = sc.probation === '적용';
+    var pMonths = Math.max(1, parseInt(sc.probationMonths, 10) || 3);
+    var pStart = isFixed ? addDays(start, 1) : start;
+    var pEnd = (pStart && (isFixed ? end : '')) || addMonths(start, pMonths);
+    // 수습기간 종료일: 시작일 + 개월 - 1 (단, 기간제는 계약 종료일 이내)
+    var pEndCalc = pStart ? addDays(addMonths(pStart, pMonths), -1) : '';
+    if (isFixed && pEndCalc && end && pEndCalc > end) pEndCalc = end;
+    var allow = (sc.allowances || []).map(function (a) {
+      return { name: String(a && a.name || '').trim(), amount: scNum(a && a.amount) };
+    }).filter(function (a) { return a.name || a.amount; });
+    var allowTotal = allow.reduce(function (t, a) { return t + a.amount; }, 0);
+    var basePay = scNum(sc.basePay);
+    var payTotal = basePay + allowTotal;
+    var holidayBonus = scNum(sc.holidayBonus), annualBonus = scNum(sc.annualBonus);
+    var ins = sc.ins || {};
+    var insList = ['employment', 'pension', 'health', 'ltc', 'accident'].filter(function (k) { return !!ins[k]; }).map(function (k) { return SC_INS_LABEL[k]; });
+    var insOff = ['employment', 'pension', 'health', 'ltc', 'accident'].filter(function (k) { return !ins[k]; }).map(function (k) { return SC_INS_LABEL[k]; });
+    var workplace = safe(sc.workplace, safe(s.workplace, org));
+    var duties = safe(s.duties, job + ' 관련 업무');
+    var workDays = safe(sc.workDays, '월요일 ~ 금요일');
+    var t1 = safe(sc.startTime, '08:30'), t2 = safe(sc.endTime, '17:30');
+    var b1 = safe(sc.breakStart, '12:00'), b2 = safe(sc.breakEnd, '13:00');
+    var workerName = safe(sc.workerName, '성명 [서명 시 기재]');
+    var workerBirth = safe(sc.workerBirth ? fmtK(sc.workerBirth) : '', '서명 시 기재');
+    var workerAddr = safe(sc.workerAddr, '서명 시 기재');
+    var workerPhone = safe(sc.workerPhone, '');
+    var payDay = safe(sc.payDay, '매월 17일');
+    var payMethod = safe(sc.payMethod, '계좌이체');
+    var bank = safe(sc.bank, ''), account = safe(sc.account, '');
+    var acctText = (bank || account) ? (bank + ' ' + account).trim() : '서명 시 기재';
+    var signDate = sc.signDate || '';
+    var panelName = safe(sc.panelName, '성명 [서명 시 기재]');
+    var panelOrg = safe(sc.panelOrg, org);
+    var panelTitle = safe(sc.panelTitle, '');
+    var panelDate = sc.panelDate || signDate;
+    var panelKind = s.contractType === '무기' ? '무기계약' : '기간제';
+    return {
+      org: org, headTitle: headTitle, jobGroup: jobGroup, job: job, kind: kind, kindLabel: SC_KIND_LABEL[kind] || kind,
+      nature: nature, natureLabel: SC_NATURE_LABEL[nature] || nature, isFixed: isFixed, isSub: isSub,
+      isUltra: isUltra, isPart: isPart, probationOn: probationOn && !isUltra, probationMonths: pMonths,
+      probStart: pStart, probEnd: pEndCalc, start: start, end: end, contractDays: contractDays, contractMonths: contractMonths,
+      allow: allow, allowTotal: allowTotal, basePay: basePay, payTotal: payTotal, payType: safe(sc.payType, '월급'),
+      holidayBonus: holidayBonus, annualBonus: annualBonus, payDay: payDay, payMethod: payMethod, acctText: acctText,
+      bank: bank, account: account, insList: insList, insOff: insOff,
+      workplace: workplace, duties: duties, workDays: workDays, t1: t1, t2: t2, b1: b1, b2: b2,
+      weeklyHours: weeklyHours, workerName: workerName, workerBirth: workerBirth, workerAddr: workerAddr,
+      workerPhone: workerPhone, signDate: signDate, panelName: panelName, panelOrg: panelOrg,
+      panelTitle: panelTitle, panelDate: panelDate, panelKind: panelKind,
+      weeklyHoliday: safe(sc.weeklyHoliday, '일요일'), annualLeave: safe(sc.annualLeave, '「근로기준법」 제60조 및 조례 시행규칙 제49조'),
+      orgAddr: safe(sc.orgAddr, ''), orgPhone: safe(sc.orgPhone, s.phone || '')
+    };
+  }
+
+  function buildStaffContract(s, sc) {
+    var c = staffContractInfo(s, sc);
+    var m = [];
+    if (c.isUltra) return buildStaffContractUltra(s, sc, c);
+    m.push({ t: 'title', text: '표준근로계약서' });
+    m.push({ t: 'sub', text: c.kindLabel + ' · 강원특별자치도교육청 「교육공무직원 업무편람(2025)」 별지 제1호서식(무기계약·기간제) / 별지 제1호의2서식(대체인력) 기준' });
+    m.push({ t: 'p', text: c.org + ' ' + c.headTitle + '(이하 "사용자"라 함)과 ' + c.workerName + '(이하 "근로자"라 함)은 다음과 같이 근로계약을 체결하고 이를 성실히 준수할 것을 약정한다.' });
+
+    m.push({ t: 'h2', text: '1. 근로계약기간' });
+    if (!c.isFixed) {
+      m.push({ t: 'p', text: '가. ' + (c.start ? fmtKD(c.start) : '○○○○. ○. ○.') + '부터 기한의 정함이 없는 근로계약을 체결한 것으로 한다.' });
+      if (c.probationOn) {
+        m.push({ t: 'p', text: '나. 신규 근로자는 ' + c.probationMonths + '개월 간의 수습기간(' + fmtK(c.probStart) + ' ~ ' + fmtK(c.probEnd) + ')을 둔다.' });
+        m.push({ t: 'p', text: '다. 「강원특별자치도교육감 소속 교육공무직의 임용 등에 관한 조례 시행규칙」(이하 "조례 시행규칙"이라 함) 제23조(평가) 제3항에 따른 수습평가 결과 "미흡" 이하인 경우에는 수습기간 만료일에 본 근로계약이 종료되는 것으로 한다.' });
+      } else {
+        m.push({ t: 'p', text: '나. 수습기간은 두지 아니한다.' });
+      }
+    } else if (c.isSub) {
+      m.push({ t: 'p', text: '가. ' + (c.start ? fmtKD(c.start) : '○○○○. ○. ○.') + '부터 ' + (c.end ? fmtKD(c.end) : '○○○○. ○. ○.') + '까지로 하며, 근로계약 기간 도중 원 근로자가 복직하거나 퇴직하는 경우에는 본 근로계약을 자동으로 종료된 것으로 한다.' });
+      m.push({ t: 'p', text: '나. 수습기간은 두지 아니한다(조례 시행규칙 제12조제2항제3호).' });
+    } else {
+      m.push({ t: 'p', text: '가. ' + (c.start ? fmtKD(c.start) : '○○○○. ○. ○.') + '부터 ' + (c.end ? fmtKD(c.end) : '○○○○. ○. ○.') + '까지' + (c.contractDays != null ? '(' + c.contractDays + '일간)' : '') + '로 한다.' });
+      if (c.probationOn) {
+        m.push({ t: 'p', text: '나. 신규 근로자는 ' + c.probationMonths + '개월 간의 수습기간(' + fmtK(c.probStart) + ' ~ ' + fmtK(c.probEnd) + ')을 둔다.' });
+      } else {
+        m.push({ t: 'p', text: '나. 수습기간은 두지 아니한다(조례 시행규칙 제12조제2항: 6개월 미만의 기간제교육공무직, 결원에 따른 대체인력, 1주 동안의 소정근로시간이 15시간 미만인 단시간교육공무직 등).' });
+      }
+      m.push({ t: 'p', text: '다. 조례 시행규칙 제13조제1항에 따라 계약기간 만료 1개월 전까지 근로계약 종료일을 서면으로 통지한다.' });
+      if (c.probationOn) {
+        m.push({ t: 'p', text: '라. 조례 시행규칙 제23조(평가) 제3항에 따른 수습평가 결과 "미흡" 이하인 경우에는 수습기간 만료일에 본 근로계약이 종료되는 것으로 한다.' });
+      }
+    }
+
+    m.push({ t: 'h2', text: '2. 근무장소 및 업무내용' });
+    m.push({ t: 'p', text: '○ 근무장소(부서): ' + c.workplace });
+    m.push({ t: 'p', text: '○ 직 종: ' + c.job + ' (' + c.jobGroup + ')' });
+    m.push({ t: 'p', text: '○ 업무내용: ' + c.duties });
+    m.push({ t: 'p', text: '○ 사용자는 필요하다고 인정할 경우에는 근로자의 의견을 들어 근무장소 또는 업무를 변경할 수 있다.' });
+
+    m.push({ t: 'h2', text: '3. 근로시간 및 휴게시간' });
+    m.push({ t: 'p', text: '○ 근로시간: ' + c.t1 + '부터 ' + c.t2 + '까지 (1주 소정근로시간: ' + comma(c.weeklyHours) + '시간)' });
+    m.push({ t: 'p', text: '   (휴게시간: ' + c.b1 + '부터 ' + c.b2 + '까지)' });
+    m.push({ t: 'p', text: '○ 근로일: ' + c.workDays });
+    if (c.isFixed && !c.isSub) m.push({ t: 'p', text: '○ 단, 신규 임용 또는 전보 발령 등으로 인해 실제 근무하게 될 학교의 근로시간 및 휴게시간을 적용한다.' });
+    m.push({ t: 'p', text: '○ 사용자는 필요한 경우에는 근로자와 합의하여 1주 12시간을 한도로 근로시간을 연장할 수 있다.' });
+    if (c.isPart) m.push({ t: 'p', text: '○ 단시간근로자의 근로조건은 통상근로자의 근로시간을 기준으로 산정한 비율에 따라 결정하며, 연장근로는 1주 12시간을 초과할 수 없다(「기간제 및 단시간근로자 보호 등에 관한 법률」 제6조, 「근로기준법」 제18조).' });
+    if (c.isUltra) m.push({ t: 'p', text: '○ 「근로기준법」 제18조제3항에 따른 1주 소정근로시간 15시간 미만 초단시간근로자로서 주휴일(제55조)·연차 유급휴가(제60조)·퇴직급여(「근로자퇴직급여 보장법」 제4조) 및 국민연금·건강보험·고용보험 적용은 제외되며, 산업재해보상보험은 적용된다.' });
+
+    m.push({ t: 'h2', text: '4. 휴일' });
+    m.push({ t: 'p', text: '○ 주휴일: ' + c.weeklyHoliday + (c.isUltra ? ' (1주 15시간 미만 초단시간근로자는 주휴일 적용 제외)' : '(1주를 개근한 자에 한함)') });
+    m.push({ t: 'p', text: '○ 근로자의 날(5월 1일)' });
+    m.push({ t: 'p', text: '○ 이외 「조례 시행규칙」 제48조(휴일 및 휴가) 제1항에서 정한 날(관공서의 공휴일 및 대체공휴일, 연간 학사일정상 재량휴업일 중 최초 7일 이내 등)' });
+    if (c.nature === '방학중 비상시근무') {
+      m.push({ t: 'p', text: '○ 다만, 근로자는 방학에는 근무하지 않는 방학중 비상시근로자로서 방학기간은 근로제공의무가 없는 기간(근로제공 정지기간)이다. 방학기간 중에는 조례 시행규칙 제48조제3항에 따라 설 연휴 2일(설날 전날 및 설날)과 주휴일(개근 요건을 충족한 사람에 한함)을 유급휴일로 본다.' });
+    }
+
+    m.push({ t: 'h2', text: '5. 휴가' });
+    m.push({ t: 'p', text: '○ 연차유급휴가는 ' + c.annualLeave + '에 따른다.' });
+    if (c.nature === '방학중 비상시근무') m.push({ t: 'p', text: '○ 방학에는 근무하지 않는 비상시 교육공무직의 연차유급휴가 기본일수는 연 12일로 한다(조례 시행규칙 제49조제5항제2호). 다만 전년도 출근율이 상시 기준의 80% 이상인 경우에는 15일로 한다.' });
+    if (c.isUltra) m.push({ t: 'p', text: '○ 1주 소정근로시간이 15시간 미만이므로 「근로기준법」 제60조의 연차유급휴가는 적용하지 않는다.' });
+
+    m.push({ t: 'h2', text: '6. 보수 (구체적인 사항은 매 회계연도별 보수표 및 처우개선 계획에 따름)' });
+    if (c.payType === '일급') {
+      m.push({ t: 'p', text: '○ 일급 단가: 1일 ' + comma(c.basePay) + '원' + (c.isSub ? ' (일급제 대체인력)' : '') });
+      if (c.allow.length) m.push({ t: 'p', text: '○ 수당: ' + c.allow.map(function (a) { return a.name + ' ' + comma(a.amount) + '원'; }).join(', ') });
+      if (c.isSub) m.push({ t: 'p', text: '○ 보수는 계약 종료 후 (   )일 이내 근로자의 예금계좌에 입금한다(예금계좌: ' + c.acctText + ', 지급방법: ' + c.payMethod + ').' });
+      if (c.kind !== '무기계약') m.push({ t: 'p', text: '○ 위 단가가 2027년 적정임금(최저임금 10,700원의 118%, 시급 12,626원)보다 미달하는 경우에는 추가 보전액을 적용받는다.' });
+      if (c.isSub) m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 2027년 공정수당 등은 요건 충족 시 적용받는다(다만, 각종 대체인력은 공정수당 지급 대상에서 제외됨).' });
+    } else if (c.payType === '시급') {
+      m.push({ t: 'p', text: '○ 시급: ' + comma(c.basePay) + '원' });
+      if (c.allow.length) m.push({ t: 'p', text: '○ 수당: ' + c.allow.map(function (a) { return a.name + ' ' + comma(a.amount) + '원'; }).join(', ') });
+      if (c.kind !== '무기계약') m.push({ t: 'p', text: '○ 위 시급이 2027년 적정임금(최저임금 10,700원의 118%, 시급 12,626원)보다 미달하는 경우에는 추가 보전액을 적용받는다.' });
+    } else {
+      m.push({ t: 'p', text: '○ 월 임금(' + comma(c.payTotal) + '원)은 아래와 같이 한다.' });
+      var labels = ['가', '나', '다', '라', '마', '바', '사', '아', '자', '차'];
+      var li = 0;
+      m.push({ t: 'p', text: '   ' + labels[li++] + '. 기본급: ' + comma(c.basePay) + '원' });
+      c.allow.forEach(function (a) { m.push({ t: 'p', text: '   ' + (labels[li++] || '-') + '. ' + (a.name || '수당') + ': ' + comma(a.amount) + '원' }); });
+      if (c.kind !== '무기계약') m.push({ t: 'p', text: '○ 위 월 임금이 2027년 적정임금(최저임금 10,700원의 118%, 시급 12,626원)보다 미달하는 경우에는 추가 보전액을 적용받는다.' });
+      if (c.holidayBonus || c.annualBonus) {
+        m.push({ t: 'p', text: '○ 연 단위 임금은 아래와 같이 한다.' });
+        m.push({ t: 'p', text: '   가. 명절휴가비: 연 ' + comma(c.holidayBonus) + '원(설 및 추석 재직자에 한함, 요건 충족 시 기재)' });
+        m.push({ t: 'p', text: '   나. 정기상여금: 연 ' + comma(c.annualBonus) + '원(요건 충족 시 기재)' });
+      }
+    }
+    m.push({ t: 'p', text: '○ 보수는 ' + c.payDay + '(초일부터 말일까지 산정)에 지급한다(다만, 지급일이 토요일 또는 공휴일인 경우에는 그 전일로 한다).' });
+    m.push({ t: 'p', text: '○ 지급방법: ' + c.payMethod + ' — 보수는 근로자의 예금계좌에 입금한다(예금계좌: ' + c.acctText + ').' });
+    if (c.kind === '기간제') {
+      m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 맞춤형복지비, 가족수당, 2027년 공정수당 등은 요건 충족 시 적용받는다.' });
+      m.push({ t: 'p', text: '○ 공정수당: 「교육공무직 공정수당 및 적정임금 등 지급 요령」에 따른 계약기간 1년 미만 기간제근로자에게 계약 만료 시 같은 요령의 지급표에 따라 일시 지급한다(임금에 해당하지 않음).' });
+    } else if (c.isSub) {
+      m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 2027년 적정임금 보전액 등은 요건 충족 시 적용받는다(다만, 각종 대체인력은 공정수당 지급 대상에서 제외됨).' });
+    }
+    if (c.nature === '방학중 비상시근무') m.push({ t: 'p', text: '○ 방학이 속한 달(7~8월, 12~2월)은 기본급 및 각종 수당(정액급식비, 직무관련수당 등)을 일할계산하며(달력상 총 일수에서 토요일 제외), 근속수당·정기상여금 및 가족수당·맞춤형복지비는 지급요건 충족 시 전액 지급한다. 방학 중 근무는 별도 합의에 따른다.' });
+    if (c.isUltra) m.push({ t: 'p', text: '○ 1주 소정근로시간이 15시간 미만인 초단시간근로자에게는 주휴수당을 지급하지 않는다.' });
+
+    m.push({ t: 'h2', text: '7. 사회보험 등' });
+    m.push({ t: 'p', text: '○ 적용 사회보험: ' + (c.insList.length ? c.insList.join(', ') : '없음') });
+    if (c.insOff.length) m.push({ t: 'p', text: '○ 미적용(제외): ' + c.insOff.join(', ') + ' (관계 법령상 적용 제외 요건에 해당하는 경우)' });
+    m.push({ t: 'p', text: '○ 「근로기준법」 제17조에 따른 근로조건(임금의 구성항목·계산방법·지급방법, 소정근로시간, 휴일, 연차 유급휴가, 취업의 장소와 종사하여야 할 업무 등)을 서면으로 명시하여 교부한다.' });
+
+    m.push({ t: 'h2', text: '8. 청렴 성실의무' });
+    m.push({ t: 'p', text: '"근로자"는 근로계약에 따라 성실하게 근무해야 하며, 청렴한 강원교육환경 조성을 위하여 『강원특별자치도교육감 소속 공무원 행동강령』을 준용하여 직무를 수행한다.' });
+
+    m.push({ t: 'h2', text: '9. 계약의 해지 및 사직' });
+    m.push({ t: 'p', text: '① 「조례 시행규칙」 제21조에 따라 임용기관의 장은 근로자가 거짓 또는 부정한 방법으로 임용된 경우, 임용결격사유에 해당하는 경우, 해당 직무를 수행할 수 없을 정도의 신체 또는 정신상의 이상이 있는 경우, 수습직의 수습기간 종료 전 평가 결과 "미흡" 이하인 경우, 근로관계를 유지할 수 없는 불가피한 사정이 발생한 경우 등에는 근로계약을 해지할 수 있다.' });
+    m.push({ t: 'p', text: '② 「조례 시행규칙」 제22조에 따라 근로계약을 해지하는 경우에는 계약해지일 30일 전에 서면으로 그 사유 및 날짜를 기재하여 예고하여야 하며, 30일 전에 예고하지 아니한 경우에는 30일분의 통상임금을 지급한다(「근로기준법」 제26조 단서에 따른 경우는 제외).' });
+    m.push({ t: 'p', text: '③ 「조례 시행규칙」 제20조에 따라 근로자가 사직하고자 하는 때에는 퇴직희망일 14일 전까지 임용기관의 장에게 사직원을 제출하여야 한다.' });
+    if (c.isSub) m.push({ t: 'p', text: '④ 원 근로자가 복직하거나 퇴직하는 경우 이 근로계약은 자동으로 종료된다.' });
+    else if (c.isFixed) m.push({ t: 'p', text: '④ 기간제근로자는 계약기간이 만료됨에 따라 별도의 해고 조치 없이 근로계약이 종료된다.' });
+
+    m.push({ t: 'h2', text: '10. 기타' });
+    m.push({ t: 'p', text: '이 계약서에서 정하지 아니한 사항은 「근로기준법」 등 노동관계법령, 「강원특별자치도교육감 소속 교육공무직의 임용 등에 관한 조례 시행규칙」 및 취업규칙에서 정하는 바에 따른다.' });
+    m.push({ t: 'p', text: '이 계약서는 2부를 작성하여 "사용자"와 "근로자"가 서명·날인한 후 각각 1부씩 보관한다(「근로기준법」 제17조, 「조례 시행규칙」 제11조제2항).' });
+
+    m.push({ t: 'spacer' });
+    m.push({ t: 'center', text: fmtK(c.signDate) || '년      월      일' });
+    m.push({
+      t: 'table', widths: [50, 50], rowLabel: false, rows: [
+        ['(사용자)\n기관명: ' + c.org + '\n대표자: ' + c.headTitle + ' (서명 또는 인)', '(근로자)\n성명: ' + c.workerName + ' (서명 또는 인)\n생년월일: ' + c.workerBirth],
+        ['주소: ' + c.orgAddr + '\n전화: ' + c.orgPhone, '주소: ' + c.workerAddr + (c.workerPhone ? '\n전화: ' + c.workerPhone : '')],
+        ['주민등록번호: 서명 시 자필 기재', '주민등록번호: 서명 시 자필 기재']
+      ]
+    });
+    m.push({ t: 'small', text: '본 계약서는 브라우저 입력값으로 생성한 초안입니다. 주민등록번호 입력란은 제공하지 않으며(서명 시 자필 기재), 실제 사용 전 학교 서식·결재 및 「교육공무직원 업무편람(2025)」·최신 보수 기준을 확인하세요.' });
+    return m;
+  }
+
+  function buildPanelPledge(s, sc) {
+    var c = staffContractInfo(s, sc);
+    var m = [];
+    m.push({ t: 'sub', text: '강원특별자치도교육청 교육공무직 공정채용 지침 [붙임2] (서식) 면접위원 서약서' });
+    m.push({
+      t: 'table', widths: [20, 80], rowLabel: true, rows: [
+        ['관련문서', c.org + ' 공고 제' + safe(String(s.noticeNo || '').replace(/제|호/g, '').trim(), '2026-01') + '호'],
+        ['채용구분', (c.panelKind === '무기계약' ? '[√] 무기계약  [  ] 기간제' : '[  ] 무기계약  [√] 기간제') + '  (' + c.job + ' ' + (s.count || 1) + '명)']
+      ]
+    });
+    m.push({ t: 'title', text: '서 약 서' });
+    m.push({ t: 'p', text: '본인은 ' + c.org + ' 교육공무직 채용 면접위원으로 위촉(임명)되면서 다음 사항을 준수할 것을 서약합니다.' });
+    m.push({ t: 'p', text: '1. 심사위원으로 위촉(임명)된 사실을 최종합격자 발표일까지 누설하지 않는다.' });
+    m.push({ t: 'p', text: '2. 심사과정에 있었던 일에 대한 일체의 사실에 대하여 누설하지 않는다.' });
+    m.push({ t: 'p', text: '3. 응시자와의 친인척관계 등 제척사유가 있는 경우 심사위원의 회피를 신청한다.' });
+    m.push({ t: 'p', text: '4. 기타 공정한 시험 시행에 영향을 미치는 어떠한 행위도 하지 않는다.' });
+    m.push({ t: 'p', text: '본인은 위 사실을 고의로 위반하였을 경우에는 향후 강원특별자치도교육청 및 소속기관(학교)의 교육공무직 채용의 면접위원 자격이 제한됨을 알며, 제반 보안사항 유출 등 채용 과정에서 중대한 문제를 야기할 경우 관련 법규에 따라 처벌받음은 물론 어떠한 제재 조치를 취하여도 이의를 제기하지 않을 것을 서약합니다.' });
+    m.push({ t: 'spacer' });
+    m.push({ t: 'center', text: fmtK(c.panelDate) || '20   년   월   일' });
+    m.push({
+      t: 'table', widths: [18, 32, 18, 32], rowLabel: true, rows: [
+        ['소 속', c.panelOrg, '직 위', c.panelTitle || ' '],
+        ['성 명', c.panelName, '서 명', '(서명)']
+      ]
+    });
+    m.push({ t: 'center', text: c.org + ' ' + c.headTitle + ' 귀하' });
+    m.push({ t: 'small', text: '본 서약서는 공정채용 지침 [붙임2] 서식을 바탕으로 입력값을 채운 초안입니다. 면접위원은 응시자와 친인척관계 등 제척사유가 있으면 [붙임3] 기피(회피)사유서를 제출합니다.' });
+    return m;
+  }
+
+  function buildDisqualConfirm(s, sc) {
+    var c = staffContractInfo(s, sc);
+    var m = [];
+    m.push({ t: 'sub', text: '강원특별자치도교육청 교육공무직 공정채용 지침 [붙임6] (서식) 채용 결격사유 확인서' });
+    m.push({ t: 'title', text: '확 인 서' });
+    m.push({ t: 'p', text: '본인은 ' + c.org + ' 교육공무직(' + c.job + ')으로 채용됨에 있어, 결격사유에 해당되지 않음을 확인합니다.' });
+    m.push({ t: 'small', text: '※ 채용 후 상기 내용이 허위로 확인될 경우 자동 면직 됨.' });
+    m.push({ t: 'h2', text: '결격사유' });
+    m.push({ t: 'p', text: '1. 「지방공무원법」 제31조(결격사유)에 해당하는 사람' });
+    m.push({ t: 'p', text: '2. 「부패방지 및 국민권익위원회의 설치와 운영에 관한 법률」 제82조(비위면직자 등의 취업제한) 및 국민권익위원회 예규 「비위면직자등의 취업제한사무 운영지침」에 저촉되는 비위면직자' });
+    m.push({ t: 'p', text: '3. 「아동·청소년의 성보호에 관한 법률」 제56조에 따라 취업이 제한되는 성범죄자' });
+    m.push({ t: 'p', text: '4. 「아동복지법」 제29조의3에 따라 취업이 제한되는 아동학대관련범죄전력자' });
+    m.push({ t: 'p', text: '5. 「장애인복지법」 제59조의3에 따라 취업이 제한되는 장애인학대관련범죄전력자' });
+    m.push({ t: 'p', text: '6. 그 밖의 관계법령에서 정하는 임용 제한 사유에 해당하는 사람' });
+    m.push({ t: 'spacer' });
+    m.push({ t: 'center', text: fmtK(c.signDate) || '년      월      일' });
+    m.push({ t: 'center', text: '확인자: ' + c.workerName + ' (서명)' });
+    m.push({ t: 'center', text: c.org + ' ' + c.headTitle + ' 귀하' });
+    m.push({ t: 'small', text: '본 확인서는 공정채용 지침 [붙임6] 서식을 바탕으로 입력값을 채운 초안입니다. 주민등록번호 입력란은 제공하지 않으며, 서명 시 자필로 기재합니다.' });
+    return m;
+  }
+
+  function buildExclusionCheck(s, sc) {
+    var c = staffContractInfo(s, sc);
+    var m = [];
+    m.push({ t: 'sub', text: '강원특별자치도교육청 교육공무직 공정채용 지침 [붙임7] (서식) 비위면직자등 취업제한 관련 체크리스트' });
+    m.push({ t: 'title', text: '비위면직자등 취업제한 관련 체크리스트(확인서)' });
+    m.push({ t: 'p', text: '「부패방지 및 국민권익위원회의 설치와 운영에 관한 법률」상 비위면직자등은 공공기관에의 취업이 제한되어(제82조) 이를 위반하여 취업할 경우 형사처벌(제89조, 2년 이하의 징역 또는 2천만원 이하의 벌금) 및 해임요구(제83조)를 받게 되므로, 채용 지원 시 본인이 대상자가 되는지 사전 확인이 필요합니다.' });
+    m.push({ t: 'small', text: '<해당되는 문항 □에 체크>' });
+    m.push({
+      t: 'table', head: ['번호', '확인 문항', '해당', '비해당'], widths: [9, 67, 12, 12], rows: [
+        ['1', '공직자로 재직한 경험이 있는지\n(공직자: 「국가공무원법」 및 「지방공무원법」에 따른 공무원과 그 밖의 다른 법률에 따라 그 자격·임용·교육훈련·복무·보수·신분보장 등에 있어서 공무원으로 인정된 자, 「공직자윤리법」 제3조의2에 따른 공직유관단체의 장 및 그 직원)', '□', '□'],
+        ['2', '‘공직자로서 재직 중 직무와 관련된 부패행위’로 적발된 사실이 있는지 (적발 시기는 재직 중, 퇴직 후 불문)\n(부패행위: 지위·권한 남용 또는 법령 위반으로 자기 또는 제3자의 이익 도모, 공공기관 예산·재산·계약에서 법령 위반으로 손해를 가하는 행위, 이를 강요·권고·제의·유인하는 행위. 예시: 성희롱·성매매·음주운전·폭행·단순업무상 과실·복무위반·불성실은 비해당 / 금품요구·편의수수·공금횡령·공용물 사적사용·수당·여비 부당수령은 해당)', '□', '□'],
+        ['3-1', '해당 부패행위로 당연퇴직, 파면 또는 해임된 사실이 있는지', '□', '□'],
+        ['3-2', '위 퇴직일(당연퇴직·파면·해임일)로부터 5년이 경과되지 않았는지 ⇒ 취업제한대상자 해당(부패방지권익위법 제82조 제1항 제1호)', '□', '□'],
+        ['4-1', '해당 부패행위로 벌금 300만원 이상의 형 선고를 받은 사실이 있는지', '□', '□'],
+        ['4-2', '그 형의 집행이 종료된 날(또는 집행받지 않기로 확정된 날)부터 5년이 경과되지 않았는지(5년 내)', '□', '□'],
+        ['4-3', '권익위법(’16. 3. 29. 제14145호) 시행(’16. 9. 30.) 이후 퇴직자인지 여부 ⇒ 취업제한대상자 해당(부패방지권익위법 제82조 제1항 제2호, 부칙 제2조)', '□', '□']
+      ]
+    });
+    m.push({ t: 'p', text: '1, 2, 3-1, 3-2 (모두 충족) ⇒ 취업제한대상자(제82조 제1항 제1호):   해당 □   비해당 □' });
+    m.push({ t: 'p', text: '1, 2, 4-1, 4-2, 4-3 (모두 충족) ⇒ 취업제한대상자(제82조 제1항 제2호):   해당 □   비해당 □' });
+    m.push({ t: 'small', text: '※ 해당 기재사항은 비위면직자등 취업제한자료로만 활용됩니다.' });
+    m.push({ t: 'spacer' });
+    m.push({
+      t: 'table', widths: [20, 30, 20, 30], rowLabel: true, rows: [
+        ['생년월일', c.workerBirth, '지원자(성명)', c.workerName + ' (서명)'],
+        ['작성일', fmtK(c.signDate) || '년   월   일', '채용 직종', c.job]
+      ]
+    });
+    m.push({ t: 'small', text: '본 체크리스트는 공정채용 지침 [붙임7] 서식을 바탕으로 입력값을 채운 초안입니다. 주민등록번호 입력란은 제공하지 않으며, 실제 사용 전 최신 서식을 확인하세요.' });
+    return m;
+  }
+
+  /* ============================ 탭3: 늘봄학교 외부강사 ============================ */
+  function neulbomCalc(n) {
+    n = n || {};
+    var NB = (window.GWHiringData && window.GWHiringData.NEULBOM) || {};
+    var org = safe(n.org, '○○초등학교');
+    var headTitle = safe(n.headTitle, '학교장');
+    var kind = n.kind === 'company' ? 'company' : 'personal';
+    var isPersonal = kind === 'personal';
+    var name = isPersonal ? safe(n.tName, '○○○') : safe(n.cName, '○○업체');
+    var start = n.start || '', end = n.end || '';
+    var days = (start && end) ? diffDays(start, end) : null;
+    var totalDays = days != null ? days + 1 : 0;
+    var months = totalDays > 0 ? Math.max(1, Math.round(totalDays / 30.44)) : 1;
+    var sessions = Math.max(0, parseInt(n.sessions, 10) || 0);
+    var hours = Math.max(0, Number(String(n.hours == null ? '' : n.hours).replace(/[,\s]/g, '')) || 0);
+    var students = Math.max(0, parseInt(n.students, 10) || 0);
+    var perWeek = Number(String(n.perWeek == null ? '' : n.perWeek).replace(/[,\s]/g, '')) || 0;
+    var minutes = Number(String(n.minutes == null ? '' : n.minutes).replace(/[,\s]/g, '')) || 0;
+    var rate = Math.max(0, Number(String(n.rate == null ? '' : n.rate).replace(/[,\s원]/g, '')) || 0);
+    var payMode = n.payMode || 'hour';
+    var gross = 0, breakdown = '';
+    if (payMode === 'hour') {
+      var hUse = hours || (sessions && minutes ? sessions * minutes / 60 : 0);
+      gross = rate * hUse;
+      breakdown = '시간당 ' + comma(rate) + '원 × ' + (hours ? comma(hours) + '시간' : (sessions ? '총 ' + sessions + '차시' + (minutes ? ' × ' + minutes + '분' : '') : '총 시수')) + ' = ' + comma(rate * hUse) + '원';
+    } else if (payMode === 'student') {
+      gross = rate * students * sessions;
+      breakdown = '1인당 ' + comma(rate) + '원 × ' + students + '명 × ' + sessions + '회 = ' + comma(gross) + '원';
+    } else {
+      gross = rate * months;
+      breakdown = '월정액 ' + comma(rate) + '원 × 약 ' + months + '개월(계약기간 기준) = ' + comma(gross) + '원';
+    }
+    gross = Math.round(gross);
+    var incomeTax = trunc10(gross * (NB.incomeTaxRate || 0.03));
+    var localTax = trunc10(incomeTax * (NB.localTaxRate || 0.10));
+    var totalTax = incomeTax + localTax;
+    var net = gross - totalTax;
+    return {
+      kind: kind, isPersonal: isPersonal, org: org, headTitle: headTitle,
+      name: name, program: safe(n.program, '○○ 프로그램'), grade: safe(n.grade, ''), place: safe(n.place, ''),
+      daysText: safe(n.days, ''), timeText: safe(n.time, ''), start: start, end: end, totalDays: totalDays, months: months,
+      sessions: sessions, hours: hours, perWeek: perWeek, minutes: minutes, students: students, rate: rate, payMode: payMode,
+      payModeLabel: (NB.payModeLabels && NB.payModeLabels[payMode]) || payMode, gross: gross, breakdown: breakdown,
+      incomeTax: incomeTax, localTax: localTax, totalTax: totalTax, net: net,
+      tName: safe(n.tName, '○○○'), tBirth: safe(n.tBirth ? fmtK(n.tBirth) : '', '서명 시 기재'), tAddr: safe(n.tAddr, ''),
+      tPhone: safe(n.tPhone, ''), bank: safe(n.bank, ''), account: safe(n.account, ''),
+      cName: safe(n.cName, '○○업체'), cCeo: safe(n.cCeo, ''), cBizNo: safe(n.cBizNo, ''), cAddr: safe(n.cAddr, ''), cPhone: safe(n.cPhone, ''),
+      signDate: n.signDate || '', orgAddr: safe(n.orgAddr, ''), orgPhone: safe(n.orgPhone, ''),
+      special: safe(n.special, ''), minStudents: safe(n.minStudents, '10'), subDays: safe(n.subDays, '15'),
+      feePerStudent: (NB.feePerStudent || 900), rateCap: (NB.rateCap || 40000), maxStudents: (NB.maxStudents || 20), minOpen: (NB.minStudents || 8)
+    };
+  }
+
+  function paren(s) { return '"' + s + '"'; }
+
+  function buildNeulbomContract(n, c) {
+    c = c || neulbomCalc(n);
+    var m = [];
+    if (c.isPersonal) {
+      m.push({ t: 'sub', text: '강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 85 기준' });
+      m.push({ t: 'title', text: '늘봄학교 프로그램 위수탁 계약서(개인위탁)' });
+      m.push({ t: 'p', text: c.org + '장(이하 “위탁자”라 한다)과 ' + c.tName + '(이하 “수탁자”라 한다)은 ' + c.org + ' 늘봄학교 프로그램 위수탁 운영에 관하여 다음과 같이 계약(이하 “본 계약”이라 한다)을 체결한다.' });
+      m.push({
+        t: 'table', widths: [20, 30, 20, 30], rowLabel: true, rows: [
+          ['프로그램명', c.program, '대상 학년', c.grade || ' '],
+          ['운영 장소', c.place || ' ', '요일·시간', ((c.daysText || ' ') + ' ' + (c.timeText || '')).trim()],
+          ['운영 기간', (c.start && c.end ? fmtK(c.start) + ' ~ ' + fmtK(c.end) : ' ') + (c.totalDays ? ' (' + c.totalDays + '일)' : ''), '시수', (c.perWeek ? '주 ' + c.perWeek + '시간 · ' : '') + '총 ' + c.sessions + '차시'],
+          ['강사료 단가', c.payModeLabel + ' ' + comma(c.rate) + '원', '예상 총액', comma(c.gross) + '원'],
+          ['강사료 지급계좌', ((c.bank || c.account) ? (c.bank + ' ' + c.account).trim() : '서명 시 기재'), '예금주', c.tName],
+          ['계약일', fmtK(c.signDate) || ' ', '계약 구분', '개인위탁(사업소득 3.3%)']
+        ]
+      });
+      m.push({ t: 'p', text: '제1조(목적) 본 계약의 목적은 수요자가 원하는 질 높은 늘봄학교 프로그램 운영을 위해 “수탁자”의 양질의 인적·물적 자원을 “위탁자”에게 공급함으로서 상호간의 공동이익을 도모하는 데 있다.' });
+      m.push({ t: 'p', text: '제2조(계약기간) 본 계약기간은 ' + (c.start ? fmtK(c.start) : '○○○○. ○. ○.') + '부터 ' + (c.end ? fmtK(c.end) : '○○○○. ○. ○.') + '까지로 하며, 계약기간의 변동사항은 별도 협의하여 체결한다.' });
+      m.push({ t: 'p', text: '제3조(수탁사항) “수탁자”는 본 계약이 정하는 바에 따라 ' + c.org + '의 늘봄학교 “' + c.program + ' 프로그램 운영” 업무를 처리한다.' });
+      m.push({ t: 'p', text: '제4조(교육시간 및 장소) ① 프로그램 운영 시수는 매주 ' + (c.perWeek ? comma(c.perWeek) : ' ') + '시간을 총 ' + c.sessions + '차시(회)에 걸쳐 운영하되, 1차시는 ' + (c.minutes ? c.minutes + '분' : '○○분') + '을 원칙으로 한다.' });
+      m.push({ t: 'p', text: '② “수탁자”는 “위탁자”가 지정한 장소(' + (c.place || '○○') + ')에서 각 반별로 프로그램을 운영한다.' });
+      m.push({ t: 'p', text: '③ 프로그램 운영 기간은 ' + (c.start ? fmtK(c.start) : '○○○○. ○. ○.') + '부터 ' + (c.end ? fmtK(c.end) : '○○○○. ○. ○.') + '까지로 ' + c.sessions + '차시로 하며, 프로그램 운영일이 학교의 행사(현장학습, 수련활동, 축제, 시험 등)나 공휴일(임시공휴일 포함), 휴업일, 방학 등으로 실시하지 못하는 경우 시수에서 제외한다.' });
+      m.push({ t: 'p', text: '④ 요일(' + (c.daysText || '○○') + ')과 시간(' + (c.timeText || '○○:○○~○○:○○') + ')은 “위탁자”와 “수탁자”의 사정이 있을 경우 협의하여 변경할 수 있다.' });
+      m.push({ t: 'p', text: '⑤ 프로그램의 개설 및 폐강은 프로그램 수강 희망인원에 따라 결정되며, 수강인원이 ' + c.minStudents + '명에 미달될 시에는 “위탁자”와 “수탁자”가 협의하여 결정한다.' });
+      m.push({ t: 'p', text: '제5조(수탁자 준수사항) ① “수탁자”는 수강생의 출석 확인 및 프로그램 운영 계획안을 작성하여 “위탁자”가 지정하는 자에게 제출한다.' });
+      m.push({ t: 'p', text: '② “수탁자”는 프로그램 운영 시간에 수강생을 체벌하거나 인격을 모독하는 행위를 하지 않는다.' });
+      m.push({ t: 'p', text: '③ “수탁자”는 프로그램 운영 시간 내의 안전사고에 대해 책임을 지며, 프로그램 운영 종료 후에는 수강생의 귀가 지도에 만전을 기한다.' });
+      m.push({ t: 'p', text: '④ “수탁자”는 활용한 장소를 정리정돈하고 시설물 훼손이 없도록 하며, 위험한 시설물 발견 시 늘봄지원실에 즉시 알린다.' });
+      m.push({ t: 'p', text: '⑤ “수탁자”는 프로그램 운영 시 생명존중교육(동물보호 등)을 병행하여 실시한다.' });
+      m.push({ t: 'p', text: '⑥ “수탁자”는 공교육정상화 취지를 고려하여 교과 프로그램을 운영한다.' });
+      m.push({ t: 'p', text: '⑦ “수탁자”는 청렴한 늘봄학교를 운영하고 교육의 중립성을 준수한다.' });
+      m.push({ t: 'p', text: '제6조(강사료 지급 및 방법) ① “수탁자”에 대한 강사료는 ' + (c.payMode === 'hour' ? ('강의 시간 당 ' + comma(c.rate) + '원') : (c.payMode === 'month' ? ('월정액 ' + comma(c.rate) + '원') : ('수강 인원 1인당 ' + comma(c.rate) + '원'))) + '(예상 총액 ' + comma(c.gross) + '원)으로 한다.' });
+      m.push({ t: 'p', text: '② 강사료 지급은 “수탁자”가 프로그램 운영을 종료(보강이 필요한 경우 보강 완료 후)한 후, 19일 이내[용역완료검사(14일 이내)와 대금지급 기간(5일 이내)]에 원천징수 금액(사업소득세 3.3%: 소득세 3% 및 지방소득세(소득세의 10%)를 제외한 금액을 월별 또는 기별로 “수탁자”의 은행계좌로 지급한다.' });
+      m.push({ t: 'p', text: '③ “위탁자”는 “수탁자”와 계약을 해지할 시 일할 계산한 뒤 강사료를 지급한다.' });
+      m.push({ t: 'p', text: '제7조(보강 및 대체강사) “위탁자”는 “수탁자”의 불가피한 사정(결혼, 임신, 출산, 부모상, 교통사고, 천재지변 등)으로 결강이 발생할 경우에는 “위탁자”와 협의하여 보강 기회를 제공하거나 대체강사를 ' + c.subDays + '일 이내에 한하여 운용할 수 있다.' });
+      m.push({ t: 'p', text: '제8조(프로그램 활동 공개) “위탁자”는 “수탁자”에게 프로그램 운영 공개를 요구할 수 있으며, 프로그램 운영 공개에 관한 세부 사항은 “위탁자”와 “수탁자”가 합의하여 결정한다.' });
+      m.push({ t: 'p', text: '제9조(계약해지) ① “위탁자”는 “수탁자”에게 다음 각 호에 해당하는 사유가 발생하였을 경우 즉시 계약해지가 가능하다. 1. 제출한 서류에 허위 사실이 있을 때 2. 성범죄 경력 및 아동학대관련범죄 전력 등으로 학생을 지도하기에 심히 부적절한 사유가 발생하였을 때' });
+      m.push({ t: 'p', text: '② “위탁자”는 “수탁자”에게 다음 각 호에 해당하는 사유가 발생하였을 경우 “수탁자”에게 해지사유서를 30일 전에 통지하여야 한다. 1. 특별한 사유 없이 2회 이상 무단으로 결강하였을 때 2. 프로그램 운영 준비 및 학생 지도 소홀 등으로 강사의 교체가 필요하다고 인정되었을 때 3. 프로그램 운영 시 교육의 중립성을 위반하였다고 인정되었을 때 4. 기타 강사의 부당한 행위 등으로 계약의 기초가 되는 신뢰관계가 파괴되었을 때' });
+      m.push({ t: 'p', text: '③ “수탁자”는 프로그램 운영을 스스로 포기하고자 할 경우 “위탁자”에게 30일 전에 서면으로 그 사유를 통지하여야 한다. 그렇지 않을 경우 위탁자는 수탁자에게 불이익을 줄 수 있다.' });
+      m.push({ t: 'p', text: '④ 제2항과 제3항에 의한 계약해지 시 상호간의 동의 절차를 거쳐야 하며, 상호간 동의가 이루어지지 않을 경우에는 학교운영위원회의 심의 후 학교장이 결정한다.' });
+      m.push({ t: 'p', text: '제10조(손해배상) 본 계약의 당사자는 상대방의 계약위반이나 불법행위로 인한 손해에 대하여 손해배상을 청구할 수 있다.' });
+      m.push({ t: 'p', text: '제11조(기타사항) 본 계약에 정하지 아니한 사항은 당사자 간 합의하에 정하고, 합의하지 아니한 경우에는 관계법령 및 일반 상관례에 따른다.' });
+      m.push({ t: 'p', text: '본 계약을 증명하기 위해 “위탁자”와 “수탁자”는 상기 계약조항을 확인하고, 기명날인하여 각각 1통씩 보관한다.' });
+      if (c.special) m.push({ t: 'h2', text: '특약사항' });
+      if (c.special) m.push({ t: 'p', text: c.special });
+      m.push({ t: 'spacer' });
+      m.push({ t: 'center', text: fmtK(c.signDate) || '년      월      일' });
+      m.push({
+        t: 'table', widths: [50, 50], rowLabel: false, rows: [
+          ['(위탁자)\n학교명: ' + c.org + '\n학교장: ' + c.headTitle + ' (인)\n주소: ' + (c.orgAddr || ' '), '(수탁자)\n성명: ' + c.tName + ' (인)\n생년월일: ' + c.tBirth + '\n주소: ' + (c.tAddr || ' ')]
+        ]
+      });
+      m.push({ t: 'small', text: '본 계약서는 강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 85(개인위탁)를 바탕으로 입력값을 채운 초안입니다. 주민등록번호 입력란은 제공하지 않으며(서명 시 자필 기재), 실제 사용 전 최신 길라잡이 서식과 결재를 확인하세요.' });
+    } else {
+      m.push({ t: 'sub', text: '강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 113 · [별지 제9호서식] 용역표준계약서 기준' });
+      m.push({ t: 'title', text: '늘봄학교 (전부/일부)운영 계약서' });
+      m.push({ t: 'center', text: '용 역 표 준 계 약 서' });
+      m.push({
+        t: 'table', widths: [24, 76], rowLabel: true, rows: [
+          ['발주처', c.org + ' ' + c.headTitle],
+          ['계약상대자 상호·법인명', c.cName],
+          ['주소', c.cAddr || ' '],
+          ['대표자', c.cCeo || ' '],
+          ['사업자등록번호', c.cBizNo || ' '],
+          ['전화번호', c.cPhone || ' '],
+          ['용역명', c.program + ' 용역'],
+          ['계약금액', '금 ' + comma(c.gross) + ' 원정(￦' + comma(c.gross) + ')'],
+          ['계약기간', (c.start ? fmtK(c.start) : '.  .  .') + ' ~ ' + (c.end ? fmtK(c.end) : '.  .  .')],
+          ['위치', c.orgAddr || c.org],
+          ['그 밖의 사항', c.special || ' ']
+        ]
+      });
+      m.push({ t: 'p', text: c.org + ' ' + c.headTitle + '과 계약상대자는 상호 대등한 입장에서 붙임의 계약문서에 의하여 위 용역에 대한 도급계약을 체결하고 신의에 따라 성실히 계약상의 의무를 이행할 것을 확약하며, 이 계약의 증거로서 계약서를 작성하여 당사자가 기명날인한 후 각각 1통씩 보관한다.' });
+      m.push({ t: 'p', text: '붙임서류: 1. 용역 입찰유의서 1부  2. 용역계약 일반조건 1부  3. 용역계약 특수조건 1부  4. 과업내용서 1부  5. 산출내역서 1부' });
+      m.push({ t: 'h2', text: '주요 계약조건(요약)' });
+      m.push({ t: 'p', text: '① 용역 기간: ' + (c.start ? fmtK(c.start) : '○○○○. ○. ○.') + ' ~ ' + (c.end ? fmtK(c.end) : '○○○○. ○. ○.') + ' (' + (c.totalDays || '-') + '일)' });
+      m.push({ t: 'p', text: '② 용역 대가: ' + comma(c.gross) + '원(부가가치세 별도). 용역 완료 후 검사(14일 이내)와 청구에 따라 5일 이내 지급.' });
+      m.push({ t: 'p', text: '③ 계약 해지: 제출 서류의 허위 사실, 성범죄 경력·아동학대관련범죄 전력 등으로 학생 지도에 부적절한 사유 발생 시 즉시 해지할 수 있고, 그 밖의 사유는 30일 전 해지사유서 통지에 따른다.' });
+      m.push({ t: 'p', text: '④ “수탁자”는 청렴한 늘봄학교 운영과 교육의 중립성 준수를 준수하고, 수탁 용역 종사자에 대한 성범죄·아동학대 전력 조회 등 채용 관련 확인에 협조한다.' });
+      m.push({ t: 'spacer' });
+      m.push({ t: 'center', text: fmtK(c.signDate) || '년      월      일' });
+      m.push({
+        t: 'table', widths: [50, 50], rowLabel: false, rows: [
+          ['(발주처)\n' + c.org + ' ' + c.headTitle + ' (인)', '(계약상대자)\n' + c.cName + '\n대표자: ' + (c.cCeo || ' ') + ' (인)']
+        ]
+      });
+      m.push({ t: 'small', text: '본 계약서는 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 113(용역표준계약서)을 바탕으로 입력값을 채운 초안입니다. 실제 계약 전 용역계약 일반조건·특수조건(서식 98·99)과 결재를 확인하세요.' });
+    }
+    return m;
+  }
+
+  function buildNeulbomPledge(n, c) {
+    c = c || neulbomCalc(n);
+    var m = [];
+    m.push({ t: 'sub', text: '강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 86·87·91·92 기준' });
+    m.push({ t: 'title', text: '늘봄학교 외부강사 서약 및 동의서(안내)' });
+    m.push({ t: 'h2', text: '1. 성범죄 경력 및 아동학대관련범죄 전력 조회 동의서' });
+    m.push({ t: 'p', text: '아동·청소년의 성보호에 관한 법률 시행규칙 [별지 제10호의2서식] · 별책 서식 92' });
+    m.push({
+      t: 'table', widths: [30, 70], rowLabel: true, rows: [
+        ['성명(외국인은 영문)', c.tName],
+        ['생년월일', c.tBirth],
+        ['주민등록번호(외국인은 외국인등록번호/국적)', '서명 시 자필 기재'],
+        ['연락처(휴대전화 등)', c.tPhone || '서명 시 기재']
+      ]
+    });
+    m.push({ t: 'p', text: '본인은 ' + c.org + '(시설)의 취업자등으로서 「아동·청소년의 성보호에 관한 법률」 제56조, 같은 법 시행령 제25조 및 같은 법 시행규칙 제8조제3항에 따른 성범죄 경력 조회와 「아동복지법」 제29조의3 및 같은 법 시행령 제26조의5에 따른 아동학대관련범죄 전력의 통합 조회에 동의합니다.' });
+    m.push({ t: 'right', text: fmtK(c.signDate) || '년      월      일' });
+    m.push({ t: 'right', text: '동의자: ' + c.tName + '  (서명 또는 인)' });
+    m.push({ t: 'center', text: '경찰서장 귀하' });
+    m.push({ t: 'small', text: '유의사항 — 1. 개인정보 수집항목: 성명, 주민등록번호(외국인의 경우 외국인등록번호 및 국적) 2. 개인정보 제공에 동의하지 않을 권리가 있으나, 동의 거부 시에는 취업에 제한을 받을 수 있습니다. 3. 수집된 개인정보는 성범죄 경력 조회, 아동학대관련범죄 전력 조회 등을 위하여 사용됩니다.' });
+
+    m.push({ t: 'h2', text: '2. 청렴 서약서 (2027 서식 6 · 개인위탁강사용)' });
+    m.push({ t: 'p', text: '개인위탁 외부강사 ' + c.tName + '은(는) ' + c.org + '의 돌봄·방과후 프로그램의 계약에 있어 다음 사항을 준수할 것을 서약합니다.' });
+    m.push({ t: 'p', text: '1. 공정한 직무수행을 방해하는 알선·청탁을 통하여 계약과 관련된 특정 정보의 제공 요구 등 일체의 불공정한 행위를 않겠습니다.' });
+    m.push({ t: 'p', text: '2. 계약체결 및 계약이행 과정에서 관계담당자에게 직·간접적으로 금품·향응 등(친인척 등에 대한 부정한 취업 제공 포함)에 부당한 이익을 제공하지 않겠습니다.' });
+    m.push({ t: 'p', text: '3. 업무상 취득한 비밀을 준수하고 보안관계 규정 및 지침을 성실히 수행하겠습니다.' });
+    m.push({ t: 'p', text: '4. 반부패, 청렴 실천 사항을 위반하거나, 업무상 취득한 개인정보 및 비밀을 누설할 때에는 관계 법규에 따라 처벌을 받는 것에 이의를 제기하지 않겠습니다.' });
+    m.push({ t: 'right', text: fmtK(c.signDate) || '년      월      일' });
+    m.push({ t: 'right', text: '서약자: ' + c.tName + '  (인)' });
+    m.push({ t: 'center', text: c.org + ' ' + c.headTitle + ' 귀하' });
+
+    m.push({ t: 'h2', text: '3. 교육의 중립성 준수 서약서 (2027 서식 7)' });
+    m.push({ t: 'p', text: '본인은 방과후강사로 활동하면서 대한민국헌법과 교육기본법, 돌봄·방과후 운영 방침 등에서 정하고 있는 교육의 중립성을 다음과 같이 준수할 것을 서약합니다.' });
+    m.push({ t: 'p', text: '1. 정치적·파당적 또는 개인적 편견을 전파하거나 강요하지 않겠습니다.' });
+    m.push({ t: 'p', text: '2. 특정 종교 및 신앙을 전파하거나 강요하지 않겠습니다.' });
+    m.push({ t: 'p', text: '3. 성별, 종교, 장애, 가정환경 등 그 어떠한 사유로도 학생에게 부당한 대우를 하지 않겠습니다.' });
+    m.push({ t: 'p', text: '4. 위반 사실이 확인될 경우 학교와의 계약에 기초가 되는 신뢰관계를 무너뜨린 행위에 해당하고, 이에 따른 불이익을 감수하겠습니다.' });
+    m.push({ t: 'right', text: fmtK(c.signDate) || '년      월      일' });
+    m.push({ t: 'right', text: '서약자: ' + c.tName + '  (인)' });
+    m.push({ t: 'center', text: c.org + ' ' + c.headTitle + ' 귀하' });
+
+    m.push({ t: 'h2', text: '4. 개인정보 수집·이용·제공 동의 안내 (서식 91)' });
+    m.push({ t: 'p', text: '① 수집·이용 목적: 개인위탁 계약 및 강사 관리, 프로그램 운영 및 생활 모습 안내, 늘봄학교 운영에 활용' });
+    m.push({ t: 'p', text: '② 수집 항목: 성명, 성별, 생년월일, 주소, 연락처(집·휴대전화), 전자우편, 학력, 경력, 자격 사항, 수상경력, 교육활동 관련 영상자료(사진·동영상)' });
+    m.push({ t: 'p', text: '③ 이용 및 보유기간: 현재 ~ 계약 종료일(' + (c.end ? fmtK(c.end) : '○○○○. ○. ○.') + ')' });
+    m.push({ t: 'p', text: '④ 개인정보의 제3자 제공: 제공받는 자 — 학교 늘봄학교 수강생 및 학부모 / 목적 — 수강 관련 연락 / 항목 — 성명, 성별, 생년월일, 주소, 연락처, 전자우편, 학력, 경력, 자격 사항, 수상경력, 교육활동 관련 영상자료 / 보유기간 — 현재 ~ 계약 종료일' });
+    m.push({ t: 'p', text: '⑤ 강사료 지급 관리: 거래처 등록, 강사비 지급, 세금신고, 보험 — 성명, 주민등록번호(서명 시 자필 기재), 계좌번호 / 보유기간 — 현재 ~ 계약 종료일' });
+    m.push({ t: 'p', text: '⑥ 개인정보 수집 동의를 거부할 수 있으며, 동의 거부 시 늘봄학교 강사 선발 및 운영·강사료 지급에 불이익을 받을 수 있습니다.' });
+    m.push({ t: 'small', text: '별책 서식 91(개인정보 동의서) 원문에 “2025 서식으로 교체” 표시가 있으므로 실제 사용 시 교육청의 최신 서식을 함께 확인하십시오. 이 문서는 입력값으로 생성한 초안이며 주민등록번호 입력란은 제공하지 않습니다(서명 시 자필 기재).' });
+    return m;
+  }
+
+  function buildNeulbomPay(n, c) {
+    c = c || neulbomCalc(n);
+    var m = [];
+    m.push({ t: 'sub', text: c.org + ' · ' + c.program + ' · ' + (c.start ? fmtK(c.start) : '') + ' ~ ' + (c.end ? fmtK(c.end) : '') });
+    m.push({ t: 'title', text: '강사료 산출·지급 내역서' });
+    m.push({
+      t: 'table', widths: [24, 76], rowLabel: true, rows: [
+        ['위탁 유형', c.isPersonal ? '개인 위탁강사(사업소득 3.3% 원천징수)' : '업체(기관) 위수탁(부가가치세 별도)'],
+        ['프로그램명', c.program],
+        [c.isPersonal ? '강사 성명' : '업체명(대표자)', c.isPersonal ? c.tName : (c.cName + (c.cCeo ? ' (대표자 ' + c.cCeo + ')' : ''))],
+        ['지도 요일·시간', ((c.daysText || ' ') + ' ' + (c.timeText || '')).trim()],
+        ['계약기간', (c.start ? fmtK(c.start) : '') + ' ~ ' + (c.end ? fmtK(c.end) : '') + (c.totalDays ? ' (' + c.totalDays + '일, 약 ' + c.months + '개월)' : '')],
+        ['총 회차 / 총 시수', c.sessions + '회 / ' + comma(c.hours) + '시간' + (c.minutes ? ' (1차시 ' + c.minutes + '분)' : '')]
+      ]
+    });
+    m.push({ t: 'h2', text: '1. 강사료 산출' });
+    m.push({
+      t: 'table', head: ['항목', '산출 내역', '금액(원)'], widths: [26, 50, 24], rows: [
+        ['강사료 단가', c.payModeLabel + (c.payMode === 'student' ? ' (' + c.students + '명 기준)' : ''), comma(c.rate)],
+        ['예상 총 강사료', c.breakdown, comma(c.gross)],
+        ['합계', '', comma(c.gross)]
+      ], rowClasses: ['', '', 'sum-row']
+    });
+    m.push({ t: 'h2', text: '2. 원천징수 (사업소득 3.3%)' });
+    m.push({
+      t: 'table', head: ['항목', '산출 내역', '금액(원)'], widths: [30, 46, 24], rows: [
+        ['소득세 (3%)', '예상 총 강사료 × 3% (10원 미만 절사)', comma(c.incomeTax)],
+        ['지방소득세 (소득세의 10%)', '소득세 × 10% (10원 미만 절사)', comma(c.localTax)],
+        ['원천징수 합계 (3.3%)', '소득세 + 지방소득세', comma(c.totalTax)],
+        ['실지급액', '예상 총 강사료 − 원천징수 합계', comma(c.net)]
+      ], rowClasses: ['', '', 'sum-row', 'sum-row']
+    });
+    m.push({ t: 'small', text: c.isPersonal ? '사업소득 3.3%(소득세 3% + 지방소득세 0.3%) 기준 참고 계산이며, 실제 원천징수는 지급 시점의 세법·과세관청 기준에 따릅니다. 10원 미만은 절사했습니다.' : '업체(기관) 위탁은 일반적으로 부가가치세 과세(세금계산서 발행) 대상으로 3.3% 사업소득 원천징수 대상이 아닙니다. 위 원천징수 계산은 참고용입니다.' });
+    m.push({ t: 'h2', text: '3. 지급 방법' });
+    m.push({ t: 'p', text: '○ 프로그램 운영을 종료(보강이 필요한 경우 보강 완료 후)한 후 19일 이내[용역완료검사(14일 이내)와 대금지급 기간(5일 이내)]에 원천징수 금액을 제외한 금액을 월별 또는 기별로 지급한다(개인위탁 계약서 제6조).' });
+    m.push({ t: 'p', text: '○ 지급계좌: ' + ((c.bank || c.account) ? (c.bank + ' ' + c.account).trim() : '서명 시 기재') + ' (예금주: ' + (c.isPersonal ? c.tName : c.cName) + ')' });
+    m.push({ t: 'p', text: '○ 계약을 해지할 경우 일할 계산한 뒤 강사료를 지급한다.' });
+    m.push({ t: 'p', text: '○ 수용비: 수강 학생 1인당 ' + comma(c.feePerStudent) + '원(강사료의 5% 이내) — 수강료(강사료·도서구입비·재료구입비·수용비)에 포함되어 학생이 부담하며, 강사료는 월 단위로 프로그램 종료 후 검사 완료·청구 시 지급한다. 시간당 강사료 최대 40,000원.' });
+    m.push({ t: 'h2', text: '4. 확인' });
+    m.push({
+      t: 'table', widths: [24, 76], rowLabel: true, rows: [
+        ['작성일', fmtK(c.signDate) || '년   월   일'],
+        ['작성자', c.org + ' ' + c.headTitle],
+        ['확인자', (c.isPersonal ? c.tName : c.cName + ' 대표자 ' + c.cCeo) + ' (서명)']
+      ]
+    });
+    m.push({ t: 'small', text: '본 내역서는 입력값 기준 참고용 초안이며, 실제 지급액은 확정된 수강인원·시수·세법에 따라 달라질 수 있습니다.' });
+    return m;
+  }
+
+  /* ============================ 탭2: 공정수당·적정임금 (2026. 12. 지급 요령) ============================ */
+  function workDayCount(workDays) {
+    var t = String(workDays || '');
+    var order = ['월', '화', '수', '목', '금', '토', '일'];
+    var m = t.match(/([월화수목금토일])요일?\s*[~∼\-–]\s*([월화수목금토일])요일?/);
+    if (m) {
+      var a = order.indexOf(m[1]), b = order.indexOf(m[2]);
+      if (a >= 0 && b >= 0) return b >= a ? (b - a + 1) : (7 - a + b + 1);
+    }
+    var cnt = 0;
+    order.forEach(function (d) { if (t.indexOf(d) >= 0) cnt++; });
+    return cnt || 5;
+  }
+
+  function fairStaffCalc(s, sc) {
+    var FAIR = (window.GWHiringData && window.GWHiringData.FAIR) || {};
+    var c = staffContractInfo(s, sc);
+    var res = {
+      kind: c.kind, isFixedTerm: c.kind !== '무기계약', isSub: c.isSub, isUltra: c.isUltra,
+      weeklyHours: c.weeklyHours, job: c.job, jobGroup: c.jobGroup,
+      allowanceEligible: false, allowanceBracket: '', allowanceAmount: 0, allowanceCalc: '', allowanceReason: '',
+      adequateApplicable: c.kind !== '무기계약', monthlyHours: 0, adequateMonthly: 0, payTotal: c.payTotal,
+      adequateGap: 0, jobRate: (FAIR.jobRates && FAIR.jobRates[s.job]) || null,
+      ultraWeekly: 0, ultraDailyAvg: 0, workDays: workDayCount(c.workDays),
+      fair: FAIR, c: c
+    };
+    var start = c.start, end = c.end;
+    var hasPeriod = !!(start && end && diffDays(start, end) >= 0);
+    var wh = Number(c.weeklyHours) || 0;
+    if (c.kind !== '기간제') {
+      res.allowanceReason = c.kind === '무기계약' ? '무기계약직은 공정수당 지급 대상이 아닙니다(퇴직급여·무기계약 적용).' : '각종 대체인력(월급제·일급제)은 공정수당 지급 대상에서 제외됩니다.';
+    } else if (!hasPeriod) {
+      res.allowanceReason = '근로계약 기간(시작일·종료일)을 입력하면 공정수당 예상액을 계산합니다.';
+    } else {
+      var oneYear = addMonths(start, 12);
+      if (end >= oneYear) {
+        res.allowanceReason = '근로계약이 1년 이상이므로 공정수당 지급 대상이 아닙니다(퇴직금 지급 대상).';
+      } else {
+        res.allowanceEligible = true;
+        var under1m = end < addMonths(start, 1);
+        var table = FAIR.allowanceTable || [];
+        if (under1m) {
+          var d = parseISO(end);
+          var dim = d ? daysInMonth(d.getFullYear(), d.getMonth()) : 30;
+          var totalDays = diffDays(start, end) + 1;
+          var raw = (FAIR.allowanceBaseUnder1Month || 382000) / dim * totalDays * (wh / 40);
+          res.allowanceBracket = '1개월 미만(2개월 미만 구간 일할계산)';
+          res.allowanceAmount = Math.floor(raw / 10) * 10;
+          res.allowanceCalc = '(' + comma(FAIR.allowanceBaseUnder1Month || 382000) + '원 ÷ ' + dim + '일(마지막 근무월 총일수) × ' + totalDays + '일) × (' + wh + '시간 ÷ 40시간) = ' + comma(res.allowanceAmount) + '원(10원 미만 절사)';
+        } else {
+          var b = null;
+          for (var i = 0; i < table.length; i++) {
+            if (end < addMonths(start, table[i].max)) { b = table[i]; break; }
+          }
+          if (!b) b = table[table.length - 1];
+          var base = b.amount;
+          var amt = Math.floor(base * (wh / 40));
+          res.allowanceBracket = b.label;
+          res.allowanceAmount = amt;
+          res.allowanceCalc = comma(base) + '원(1주 40시간 기준)' + (wh !== 40 ? ' × (' + wh + '시간 ÷ 40시간)' : '') + ' = ' + comma(amt) + '원' + (wh !== 40 ? '(원단위 절사)' : '');
+        }
+        if (c.nature === '방학중 비상시근무') res.allowanceCalc += ' · 방학 중 비근무여도 계약기간에 방학을 포함하여 산정';
+      }
+    }
+    if (res.adequateApplicable && wh > 0) {
+      var mh = Math.floor(wh * 209 / 40);
+      res.monthlyHours = mh;
+      res.adequateMonthly = trunc10((FAIR.adequateHourly2027 || 12626) * mh);
+      res.adequateGap = Math.max(0, res.adequateMonthly - c.payTotal);
+    }
+    if (c.isUltra && wh > 0) {
+      res.ultraDailyAvg = Math.round((wh / res.workDays) * 10) / 10;
+      var hourlyForUltra = (c.payType === '시급' && c.basePay > 0) ? Math.max(c.basePay, (FAIR.adequateHourly2027 || 12626)) : (FAIR.adequateHourly2027 || 12626);
+      res.ultraWeekly = Math.floor(hourlyForUltra * res.ultraDailyAvg / 10) * 10;
+    }
+    return res;
+  }
+
+  function buildFairGuide(s, sc) {
+    var f = fairStaffCalc(s, sc);
+    var c = f.c;
+    var FAIR = f.fair;
+    var m = [];
+    m.push({ t: 'title', text: '공정수당 · 적정임금 안내' });
+    m.push({ t: 'sub', text: c.org + ' · ' + c.job + '(' + c.jobGroup + ') · ' + c.kindLabel + ' · 「교육공무직 공정수당 및 적정임금 등 지급 요령」(2026. 12.) 기준' });
+    m.push({
+      t: 'table', widths: [24, 76], rowLabel: true, rows: [
+        ['근로자', c.workerName + (c.workerBirth && c.workerBirth !== '서명 시 기재' ? ' (' + c.workerBirth + ')' : '')],
+        ['근로기간', c.isFixed ? ((c.start ? fmtK(c.start) : '-') + ' ~ ' + (c.end ? fmtK(c.end) : '-') + (c.contractDays != null ? ' (' + c.contractDays + '일)' : '')) : '기간의 정함 없음(무기계약)'],
+        ['1주 소정근로시간 / 근무형태', comma(c.weeklyHours) + '시간 · ' + c.natureLabel],
+        ['월 임금(기본급+수당)', comma(c.payTotal) + '원 (기본급 ' + comma(c.basePay) + '원 + 수당 ' + comma(c.allowTotal) + '원)']
+      ]
+    });
+
+    m.push({ t: 'h2', text: '1. 공정수당 (계약기간 1년 미만 기간제 노동자)' });
+    if (f.allowanceEligible) {
+      m.push({ t: 'p', text: '○ 판정: 지급 대상 — ' + f.allowanceBracket + ', 예상 지급액 ' + comma(f.allowanceAmount) + '원' });
+      m.push({ t: 'p', text: '○ 산정: ' + f.allowanceCalc });
+      m.push({ t: 'p', text: '○ 지급 시기: 계약 만료 시 일시 지급(퇴직 후 14일 이내 지급 원칙). 공정수당은 임금에 해당하지 않음(소득세법상 퇴직소득 해당).' });
+    } else {
+      m.push({ t: 'p', text: '○ 판정: ' + f.allowanceReason });
+    }
+    m.push({
+      t: 'table', head: ['근무기간(1주 40시간 기준)', '공정수당'], widths: [64, 36],
+      rows: (FAIR.allowanceTable || []).map(function (r) { return [r.label, comma(r.amount) + '원']; })
+    });
+    m.push({ t: 'small', text: '(초)단시간 노동자는 소정 근로시간에 비례하여 지급(원단위 절사). 1개월 미만은 382,000원을 달력상 총일수 기준으로 계약 일수에 따라 일할계산. 동일 기관 연내 2회 이상 채용은 연도별 계약기간 합산(기관 1.1.~12.31., 학교 3.1.~2월 말).' });
+
+    m.push({ t: 'h2', text: '2. 2027년 적정임금 (최저임금의 118%)' });
+    if (f.adequateApplicable) {
+      m.push({ t: 'p', text: '○ 기준: 2027년 최저임금 ' + comma(FAIR.minWage2027 || 10700) + '원의 118% = 시급 ' + comma(FAIR.adequateHourly2027 || 12626) + '원, 전일제(월 209시간) ' + comma(FAIR.adequateMonthly2027 || 2638830) + '원. 2027. 1. 1.부터 적용(학교·기관 동일).' });
+      m.push({ t: 'p', text: '○ 월 임금 산정시간: ' + comma(f.weeklyHours) + '시간 × 209 ÷ 40 = ' + comma(f.monthlyHours) + '시간 → 적정임금 월액 ' + comma(f.adequateMonthly) + '원' });
+      m.push({ t: 'p', text: '○ 현재 월 임금(기본급+수당): ' + comma(f.payTotal) + '원 → 예상 보전액: ' + comma(f.adequateGap) + '원' + (f.adequateGap > 0 ? ' (월 지급 시 임금 지급일에 함께 지급)' : ' (적정임금 이상으로 보전액 없음)') });
+      m.push({ t: 'p', text: '○ 최저임금 해당 항목: 기본급, 근속수당, 정액급식비, 직무관련수당(가족수당·정기상여금·명절휴가비·맞춤형복지비는 미해당). 보전액은 통상임금에 해당합니다.' });
+      if (f.jobRate) m.push({ t: 'p', text: '○ 「' + c.job + '」 직종별 보전액(2026년 보수 기준, 근속수당 미적용 시, 전일제): ' + (f.jobRate.gap ? comma(f.jobRate.gap) + '원' : '없음') + ' (' + f.jobRate.type + ', 최저임금 해당 항목 총액 ' + comma(f.jobRate.base) + '원 / 적정임금 ' + comma(f.jobRate.adequate) + '원)' });
+    } else {
+      m.push({ t: 'p', text: '○ 무기계약직은 적정임금 적용 대상이 아닙니다(공공부문 직접고용 기간제 노동자 대상).' });
+    }
+
+    m.push({ t: 'h2', text: '3. (기간제) 주 15시간 미만 초단시간 노동자 주휴수당·연차수당' });
+    if (c.isUltra) {
+      m.push({ t: 'p', text: '○ 예상 주휴수당: 적정임금(또는 해당 시급) × 1일 평균 근로시간 ' + f.ultraDailyAvg + '시간(' + comma(f.weeklyHours) + '시간 ÷ ' + f.workDays + '일) = ' + comma(f.ultraWeekly) + '원 (원 단위 절사)' });
+    }
+    m.push({ t: 'p', text: '○ 적용시기: 기관 2027. 1. 1.부터, 학교 2027. 3. 1.부터 산정. 주휴수당은 임금 지급일에 정기 지급, 연차휴가(미사용)수당은 퇴직일로부터 14일 이내 지급.' });
+    m.push({ t: 'p', text: '○ 주휴수당 = 적정임금(12,626원)(또는 더 높은 해당 시급) × 1일 평균 근로시간(1주 소정근로시간 ÷ 1주 근로일수). 동일교·타교 추가 초단시간 계약은 소정 근로시간을 합산하여 산정.' });
+    m.push({ t: 'p', text: '○ 연차수당 = 적정임금(또는 해당 시급) × 1일 평균 근로시간 × 미사용일수.' });
+
+    m.push({ t: 'h2', text: '4. 행정사항' });
+    (FAIR.admin || []).forEach(function (a) { m.push({ t: 'p', text: '○ ' + a }); });
+    m.push({ t: 'small', text: '본 안내는 입력값 기준 참고용 초안입니다. 실제 지급 여부·금액은 「교육공무직 공정수당 및 적정임금 등 지급 요령」(2026. 12., 행정국 학교지원과)과 최신 보수표·처우개선 계획, NEIS 인사기록에 따라 확정하세요.' });
+    return m;
+  }
+
+  function buildStaffContractUltra(s, sc, c) {
+    c = c || staffContractInfo(s, sc);
+    var m = [];
+    m.push({ t: 'title', text: '표준근로계약서(초단시간 근로자)' });
+    m.push({ t: 'sub', text: '초단시간근로자(1주 15시간 미만) · 「교육공무직 공정수당 및 적정임금 등 지급 요령」(2026. 12.) [별첨 1] 표준근로계약서 기준' });
+    m.push({ t: 'p', text: c.org + ' ' + c.headTitle + '(이하 "사용자"라 함)과 ' + c.workerName + '(이하 "근로자"라 함)은 다음과 같이 근로계약을 체결하고 이를 성실히 준수할 것을 약정한다.' });
+    m.push({ t: 'h2', text: '1. 근로계약기간' });
+    m.push({ t: 'p', text: (c.isFixed ? ((c.start ? fmtKD(c.start) : '○○○○. ○. ○.') + '부터 ' + (c.end ? fmtKD(c.end) : '○○○○. ○. ○.') + '까지' + (c.contractDays != null ? '(' + c.contractDays + '일간)' : '') + '로 한다.') : ((c.start ? fmtKD(c.start) : '○○○○. ○. ○.') + '부터 기한의 정함이 없는 근로계약을 체결한 것으로 한다.')) });
+    m.push({ t: 'h2', text: '2. 근무장소 및 업무내용' });
+    m.push({ t: 'p', text: '○ 근무장소(부서): ' + c.workplace });
+    m.push({ t: 'p', text: '○ 직 종: ' + c.job + ' (' + c.jobGroup + ')' });
+    m.push({ t: 'p', text: '○ 업무내용: ' + c.duties });
+    m.push({ t: 'p', text: '○ 사용자는 필요하다고 인정할 경우에는 근로자의 의견을 들어 근무장소 또는 업무를 변경할 수 있다.' });
+    m.push({ t: 'h2', text: '3. 근로시간 및 휴게시간' });
+    m.push({ t: 'p', text: '○ 근로시간: ' + c.t1 + '부터 ' + c.t2 + '까지 (1주 소정근로시간: ' + comma(c.weeklyHours) + '시간)' });
+    m.push({ t: 'p', text: '○ 사용자는 필요한 경우에는 근로자와 합의하여 1주 12시간을 한도로 근로시간을 연장할 수 있다.' });
+    m.push({ t: 'h2', text: '4. 근로일 및 휴일' });
+    m.push({ t: 'p', text: '○ 근로일 및 근로일별 근로시간: ' + c.workDays + ' (1주 ' + comma(c.weeklyHours) + '시간)' });
+    m.push({ t: 'p', text: '○ 휴일' });
+    m.push({ t: 'p', text: '  가. ' + c.weeklyHoliday + '(1주를 개근한 자에 한함)' });
+    m.push({ t: 'p', text: '  나. 노동절(5월 1일)' });
+    m.push({ t: 'h2', text: '5. 휴가' });
+    m.push({ t: 'p', text: '○ 연차유급휴가(근로기준법에 준하여 적용). 2027. 3. 1.부터(학교) 주 15시간 미만 초단시간 노동자의 주휴수당·연차수당은 「교육공무직 공정수당 및 적정임금 등 지급 요령」에 따라 소정근로시간에 비례하여 지급한다.' });
+    m.push({ t: 'h2', text: '6. 보수' });
+    m.push({ t: 'p', text: '○ 시급: ' + comma(c.basePay) + '원' });
+    m.push({ t: 'p', text: '○ 위 시급이 2027년 적정임금(최저임금 10,700원의 118%, 시급 12,626원)보다 미달하는 경우에는 추가 보전액을 적용받는다.' });
+    m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 2027년 공정수당 등은 요건 충족 시 적용받는다.' });
+    m.push({ t: 'p', text: '○ 보수는 계약 종료 후 (   )일 이내 근로자의 예금계좌에 입금한다(예금계좌: ' + c.acctText + ', 지급방법: ' + c.payMethod + ').' });
+    m.push({ t: 'h2', text: '7. 청렴 성실의무' });
+    m.push({ t: 'p', text: '"근로자"는 근로계약에 따라 성실하게 근무해야 하며, 청렴한 강원교육환경 조성을 위하여, 『강원특별자치도교육감 소속 공무원 행동강령』을 준용하여 직무를 수행한다.' });
+    m.push({ t: 'h2', text: '8. 기타' });
+    m.push({ t: 'p', text: '이 계약서에서 정하지 아니한 사항은 「근로기준법」 등 노동관계법령에서 정하는 바에 따른다.' });
+    m.push({ t: 'spacer' });
+    m.push({ t: 'center', text: fmtK(c.signDate) || '년      월      일' });
+    m.push({
+      t: 'table', widths: [50, 50], rowLabel: false, rows: [
+        ['(사용자)\n기관명: ' + c.org + '\n대표자: ' + c.headTitle + ' (서명 또는 인)', '(근로자)\n성명: ' + c.workerName + ' (서명 또는 인)\n생년월일: ' + c.workerBirth],
+        ['주소: ' + c.orgAddr + '\n전화: ' + c.orgPhone, '주소: ' + c.workerAddr + (c.workerPhone ? '\n전화: ' + c.workerPhone : '')],
+        ['주민등록번호: 서명 시 자필 기재', '주민등록번호: 서명 시 자필 기재']
+      ]
+    });
+    m.push({ t: 'small', text: '본 계약서는 「교육공무직 공정수당 및 적정임금 등 지급 요령」(2026. 12.) [별첨 1] 표준근로계약서(초단시간 근로자)를 바탕으로 입력값을 채운 초안입니다. 주민등록번호 입력란은 제공하지 않으며, 실제 사용 전 학교 서식·결재를 확인하세요.' });
+    return m;
+  }
+
+  /* ============================ 탭3: 2027 돌봄·방과후 채용공고·평가표 ============================ */
+  function buildNeulbomNotice(n, c) {
+    c = c || neulbomCalc(n);
+    var NB = (window.GWHiringData && window.GWHiringData.NEULBOM) || {};
+    var m = [];
+    m.push({ t: 'sub', text: c.org + ' · 2027학년도 돌봄·방과후 운영 계획 · 개인 위탁 외부 강사 채용 계획' });
+    m.push({ t: 'title', text: '2027학년도 돌봄·방과후 개인 위탁 외부 강사 채용 공고' });
+    m.push({ t: 'p', text: c.org + '에서는 학생의 소질 계발과 취미, 진로 탐색을 위한 교육 기회를 제공하고 2027학년도 돌봄·방과후의 다양한 교육활동을 위하여 아래와 같이 개인 위탁 외부 강사를 공개 모집합니다.' });
+    m.push({ t: 'h2', text: '1. 채용 개요' });
+    m.push({
+      t: 'table', widths: [24, 76], rowLabel: true, rows: [
+        ['채용 분야', '2027학년도 돌봄·방과후 프로그램 ' + (n.programs && n.programs.length ? n.programs.length : (NB.programCount || 25)) + '개 분야(강좌별 1명) — ' + ((NB.programs || []).join(', ') || '공고문 참조')],
+        ['채용 인원', (NB.programCount || 25) + '명'],
+        ['채용 기간', '2027. 3. 3.(수) ~ 2028. 2. 15.(화) (' + (c.program || '프로그램') + ' : ' + (c.start ? fmtK(c.start) : '') + ' ~ ' + (c.end ? fmtK(c.end) : '') + ')'],
+        ['지원 자격', (NB.qualifications || []).join('\n')],
+        ['담당 업무', (NB.duties || []).join(' / ')],
+        ['프로그램 운영비·재료비', '계약기간 동안 강사비는 시간당 ' + comma(c.rate || (NB.rateCap || 40000)) + '원(최대 40,000원) / 재료비 별도. 프로그램 운영 수업 시간: 90분 수업(쉬는 시간 10분 포함), 학기 중 1차시(40분) 총 80분 수업 원칙.']
+      ]
+    });
+    m.push({ t: 'h2', text: '2. 강사 선발 과정' });
+    m.push((function () {
+      var rows = (NB.schedule || []).map(function (r) { return [r[0], r[1], r[2]]; });
+      return { t: 'table', head: ['구분', '일정', '비고'], widths: [24, 40, 36], rows: rows };
+    })());
+    m.push({ t: 'p', text: '○ 문의처: ' + (NB.contact || c.org + ' 늘봄지원실') });
+    m.push({ t: 'h2', text: '3. 제출 서류' });
+    (NB.applyDocs || []).forEach(function (d, i) { m.push({ t: 'p', text: (i + 1) + ') ' + d }); });
+    m.push({ t: 'p', text: '【최종합격 시 제출서류】' });
+    (NB.contractDocs || []).forEach(function (d, i) { m.push({ t: 'p', text: (i + 1) + ') ' + d }); });
+    m.push({ t: 'small', text: '※ 허위 기재 시 채용을 무효화하며, 첨부 양식(양식 미준수에 따른 불이익은 본인 책임)을 준수하여 제출하여야 합니다.' });
+    m.push({ t: 'h2', text: '4. 심사 기준' });
+    m.push({ t: 'p', text: '가. 1차 서류 심사(제안서 평가 50%): 자격 30점, 경력 30점(최근 5년 이내 학교 근무 경력만 인정), 운영계획 20점, 적합성 10점, 가산점(본교 기존 강사) 10점.' });
+    m.push({ t: 'p', text: '나. 2차 면접 심사(운영능력 평가 50%): 전문성 20점, 평가 관리 20점, 학생 관리 20점, 의사소통 20점, 태도 20점.' });
+    m.push({ t: 'p', text: '다. 서류점수 + 면접점수 총 60점 미만인 자는 과락으로 불합격 처리하며, 최종 점수가 동점일 경우 면접 점수가 높은 1인을 선발합니다.' });
+    m.push({ t: 'p', text: '라. 심사위원은 학교장 및 업무담당자를 제외한 내부위원 또는 외부위원으로 구성하며, 심사위원은 청렴 및 보안 서약서를 제출합니다.' });
+    m.push({ t: 'p', text: '마. 반드시 공모 절차를 거치되, 응모자가 없는 경우 재공모(공고기간 3일) 절차를 진행하며 1인 응모 시에는 재공모 절차 없이 서류·면접 심사를 진행할 수 있습니다. 응시인원이 모집 인원과 같거나 미달하더라도 적격자가 없는 경우 선발하지 않을 수 있습니다.' });
+    m.push({ t: 'h2', text: '5. 계약 및 근무' });
+    m.push({ t: 'p', text: '○ 계약: ' + c.org + '(학교장)과 위탁계약서 작성(계약기간 1년 이내, 강사 만족도 85% 이상 시 1회(2년 미만)에 한하여 연장 계약 가능). 채용 계약은 학교장과 강사 개인 간의 계약을 원칙으로 하며 근무시간은 1인 주당 15시간 미만(15시간 이상은 퇴직급여 대상)입니다.' });
+    m.push({ t: 'p', text: '○ 근무: ' + c.org + ' · 근무 시작일: ' + (c.start ? fmtK(c.start) : '2027. 3. 3.') });
+    m.push({ t: 'p', text: '○ 계약 시 구비서류: 위·수탁 계약서 2부, 채용신체검사서(흉부 X-ray 포함), 통장 사본, 신분증 사본, 청렴 서약서, 잠복결핵감염검진확인서, 교육의 중립성 준수 서약서.' });
+    m.push({ t: 'h2', text: '6. 기타사항' });
+    m.push({ t: 'p', text: '○ 탈락한 응시자의 응시원서는 최종합격자 발표 후 14일 내 반환을 원하는 경우 반환받을 수 있으며, 그 이후에는 「개인정보 보호법」에 따라 파기합니다.' });
+    m.push({ t: 'p', text: '○ 제출된 서류 및 기재 사항이 허위로 드러날 경우 선정 및 계약을 무효로 합니다.' });
+    m.push({ t: 'p', text: '○ 1차 서류 전형 실시 후 적격자가 없는 경우 재공고할 수 있습니다.' });
+    m.push({ t: 'p', text: '○ 기타 공고되지 않은 사항은 본교의 결정에 의합니다. 담당 업무 소홀 시 불이익이 발생할 수 있습니다.' });
+    m.push({ t: 'spacer' });
+    m.push({ t: 'center', text: fmtK(c.signDate) || '2026. 12. 24.' });
+    m.push({ t: 'center', text: c.org + ' ' + c.headTitle + ' (직인)' });
+    m.push({ t: 'small', text: '본 공고문은 만천초등학교 「2027학년도 돌봄·방과후 운영 계획」·「2027학년도 돌봄·방과후 개인 위탁 외부 강사 채용 계획」을 바탕으로 입력값을 채운 초안입니다. 실제 게시 전 최신 계획과 결재를 확인하세요.' });
+    return m;
+  }
+
+  function buildNeulbomEval(n, c) {
+    c = c || neulbomCalc(n);
+    var NB = (window.GWHiringData && window.GWHiringData.NEULBOM) || {};
+    var m = [];
+    m.push({ t: 'sub', text: c.org + ' · 2027학년도 돌봄·방과후 개인위탁 외부강사 공모' });
+    m.push({ t: 'title', text: '1차 서류심사 평가표' });
+    m.push({ t: 'p', text: '프로그램 운영 제안서 평가표(위원용) · 프로그램명: ' + (c.program || ' ') });
+    m.push({
+      t: 'table', widths: [20, 60, 10, 10], rowLabel: true, rows: [
+        ['접수번호', ' ', '성  명', ' ']
+      ]
+    });
+    m.push({
+      t: 'table', head: ['평가 항목', '배점 기준', '배점', '점수'], widths: [20, 58, 11, 11],
+      rows: (NB.evalDoc || []).map(function (r) { return [r[0], r[1], r[2], ' ']; }).concat([['합 계', '', '100', ' ']])
+    });
+    m.push({ t: 'center', text: fmtK(c.signDate) || '20   .   .   .' });
+    m.push({ t: 'center', text: '평가위원 성명:                     (인)' });
+
+    m.push({ t: 'h2', text: '2차 면접 심사 평가표' });
+    m.push({ t: 'p', text: '프로그램 운영 능력 평가표(위원용) · 평가분야: 면접 및 시연 평가 · 프로그램명: ' + (c.program || ' ') });
+    m.push({
+      t: 'table', widths: [20, 60, 10, 10], rowLabel: true, rows: [['접수번호', ' ', '성  명', ' ']]
+    });
+    m.push({
+      t: 'table', head: ['평가 항목', '배점 기준', '배점', '점수'], widths: [20, 58, 11, 11],
+      rows: (NB.evalInterview || []).map(function (r) { return [r[0], r[1], r[2], ' ']; }).concat([['합 계', '', '100', ' ']])
+    });
+    m.push({ t: 'center', text: fmtK(c.signDate) || '20   .   .   .' });
+    m.push({ t: 'center', text: '평가위원 성명:                     (인)' });
+    m.push({ t: 'small', text: '서류심사(50%) + 면접심사(50%) 합산 총 60점 미만은 과락으로 불합격 처리하며, 동점 시 면접 점수가 높은 자를 선발합니다(2027학년도 돌봄·방과후 운영 계획 Ⅵ.3).' });
+
+    m.push({ t: 'h2', text: '청렴서약서 (평가위원용 · 서식 5)' });
+    m.push({ t: 'p', text: '본인은 ' + c.org + '의 개인위탁 외부강사 선정을 위한 심사 평가를 실시함에 있어 「부패 없는 투명한 사회」 구현 등을 위하여 다음 사항을 준수할 것을 서약합니다.' });
+    m.push({ t: 'p', text: '1. 객관적이고 공정한 평가를 위하여 늘봄학교 개인위탁강사의 배우자, 형제자매, 직계존속, 직계비속이 아님을 확인합니다.' });
+    m.push({ t: 'p', text: '2. 심사 평가와 관련하여 개인위탁강사로부터 어떠한 경우에도 금품·향응·편의 등(친인척 등에 대한 부정한 취업 제공 포함)을 수수하거나 제공받지 않으며, 이러한 상황이 발생하면 사업부서에 통보하여 공정한 평가가 이루어지도록 하겠습니다.' });
+    m.push({ t: 'p', text: '3. 업무상 취득한 비밀을 준수하고 보안관계 규정 및 지침을 성실히 수행하겠습니다.' });
+    m.push({ t: 'p', text: '4. 평가와 관련하여 알게 된 업무상 비밀을 타인에게 누설하지 않으며, 업무상 취득한 비밀을 누설할 때에는 관계법규에 따라 처벌을 받는 것에 이의를 제기하지 않겠습니다.' });
+    m.push({ t: 'right', text: fmtK(c.signDate) || '2027년   1월    일' });
+    m.push({ t: 'right', text: '서약자 성명:                     (인)' });
+    m.push({ t: 'center', text: c.org + ' ' + c.headTitle + ' 귀하' });
+    return m;
+  }
+
   /* ============================ 문서 모델 → AOA (XLSX용) ============================ */
   function modelToAoa(model) {
     var aoa = [];
@@ -939,6 +1764,11 @@
     zipStore: zipStore, u8ToBase64: u8ToBase64,
     typeLabel: typeLabel, typeShort: TYPE_SHORT,
     buildTeacherContract: buildTeacherContract, buildPayslip: buildPayslip,
-    buildStaffPlan: buildStaffPlan, buildStaffNotice: buildStaffNotice, buildStaffDraft: buildStaffDraft
+    buildStaffPlan: buildStaffPlan, buildStaffNotice: buildStaffNotice, buildStaffDraft: buildStaffDraft,
+    staffContractInfo: staffContractInfo, buildStaffContract: buildStaffContract, buildPanelPledge: buildPanelPledge,
+    buildDisqualConfirm: buildDisqualConfirm, buildExclusionCheck: buildExclusionCheck,
+    neulbomCalc: neulbomCalc, buildNeulbomContract: buildNeulbomContract, buildNeulbomPledge: buildNeulbomPledge, buildNeulbomPay: buildNeulbomPay,
+    buildNeulbomNotice: buildNeulbomNotice, buildNeulbomEval: buildNeulbomEval,
+    fairStaffCalc: fairStaffCalc, buildFairGuide: buildFairGuide, workDayCount: workDayCount
   };
 })();

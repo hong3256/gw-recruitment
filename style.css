@@ -388,6 +388,22 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .v-item.err { border-color: #e6b1ac; background: #fef5f4; } .v-item.err .v-ico { background: var(--err); }
 .v-item.info { border-color: #bcd6ee; background: #f4f9fe; } .v-item.info .v-ico { background: var(--info); }
 
+
+/* ---------- 탭2 사전심사제 · 근로계약서 / 탭3 늘불 ---------- */
+.check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; margin: 8px 0 10px; }
+.check-grid .check-line-block { margin: 0; }
+.check-grid .check-line-block b { font-size: 13px; color: #22364b; }
+.check-grid .check-line-block small { font-size: 11.5px; }
+#s-contract-card .summary-cards, #tab-neulbom .summary-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#s-contract-card .summary-cards { grid-template-columns: minmax(0, 1fr); }
+#sc-linked-summary { margin: 6px 0 10px; line-height: 1.7; font-weight: 500; font-size: 13px; }
+#sc-linked-summary b { color: var(--navy); }
+.seg { flex-wrap: wrap; }
+@media (max-width: 680px) {
+  .check-grid { grid-template-columns: 1fr; }
+  #tab-neulbom .summary-cards, #s-contract-card .summary-cards { grid-template-columns: 1fr; }
+}
+
 /* ---------- 토스트·푸터 ---------- */
 .toast-wrap { position: fixed; right: 18px; bottom: 18px; z-index: 100; display: flex; flex-direction: column; gap: 8px; }
 .toast {
