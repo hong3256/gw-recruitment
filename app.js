@@ -2510,6 +2510,7 @@
       '  </div>' +
       '  <div class="preview-frame"><div id="nb-doc-preview"></div></div>' +
       '</div>' +
+      nbBatchCardHtml() +
       neulbomGuideCardHtml();
   }
 
@@ -2585,6 +2586,356 @@
   var lastNeulbomCalc = null;
   var lastNeulbomModels = { contract: [], pledge: [], pay: [], notice: [], eval: [] };
 
+  /* =====================================================================
+     탭3 — 엑셀 일괄 등록 · 전체 서류 출력
+     · 업로드한 명단은 메모리(NB_BATCH)에만 있고 localStorage·서버에 저장하지 않는다.
+     ===================================================================== */
+  var NB_BATCH = { rows: [], sel: {}, out: { contract: true, pledge: true, pay: true }, loadedIdx: -1, fileName: '' };
+  var NB_FORM_SHORT = { contract: '계약서', pledge: '서약서', pay: '강사료내역서' };
+  var NB_FORM_LABEL = { contract: '위수탁 계약서', pledge: '서약서·청렴·중립성 서약서', pay: '강사료 산출·지급 내역서' };
+
+  function nbBatchCardHtml() {
+    return '' +
+      '<div class="card" id="nb-batch-card">' +
+      '  <div class="card-head"><h2><span class="step-no">📊</span>엑셀 일괄 등록 · 전체 서류 출력</h2><span class="count-badge" id="nb-batch-count">0명</span></div>' +
+      '  <p class="hint">엑셀 양식에 여러 강사의 <b>프로그램명·대상학년·강의정보·강사료</b>를 한 번에 적어 올리면, <b>선택한 강사 전원</b>의 <b>위수탁 계약서 · 서약서 · 강사료 산출·지급 내역서</b>를 한꺼번에 A4 인쇄(또는 PDF)하거나 <b>한글(.hwpx)·워드(.docx) ZIP</b>으로 내려받습니다. 업로드한 명단(성명·생년월일·주소·연락처·계좌번호)은 <b>이 화면의 메모리에만</b> 있고 <b>localStorage·서버에 저장하지 않습니다</b> — 새로고침하면 사라지므로 바로 서류로 출력·저장하세요. 주민등록번호는 입력하지 않으며 <b>서명 시 자필 기재</b>입니다.</p>' +
+      '  <div class="nb-batch-steps">' +
+      '    <div class="nb-batch-step">' +
+      '      <b>① 입력용 엑셀 양식 받기</b>' +
+      '      <p class="hint">열 설명과 예시 2행(가상의 값)이 들어 있습니다. 예시 행은 지우고 실제 명단을 적으세요. 「작성안내」 시트에 열 설명이 있습니다.</p>' +
+      '      <button type="button" class="btn accent" id="nb-batch-template">📄 입력용 엑셀 양식(.xlsx) 내려받기</button>' +
+      '    </div>' +
+      '    <div class="nb-batch-step">' +
+      '      <b>② 작성한 엑셀 올리기</b>' +
+      '      <p class="hint">.xlsx · .xls · .csv 지원 — 파일은 이 브라우저 밖으로 나가지 않습니다.</p>' +
+      '      <div class="btn-row">' +
+      '        <label class="btn" for="nb-batch-file">📤 엑셀 파일 업로드</label>' +
+      '        <input type="file" id="nb-batch-file" accept=".xlsx,.xls,.csv" hidden>' +
+      '        <button type="button" class="btn danger" id="nb-batch-clear" disabled>🗑 목록 비우기</button>' +
+      '      </div>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div id="nb-batch-status" class="banner info">아직 올린 명단이 없습니다. ① 양식을 받아 작성한 뒤 ②에서 업로드하세요.</div>' +
+      '  <div id="nb-batch-table-wrap" class="hidden">' +
+      '    <div class="table-scroll"><table class="grid-table nb-batch-table" id="nb-batch-table">' +
+      '      <thead><tr>' +
+      '        <th class="nb-batch-checkcell"><input type="checkbox" id="nb-batch-all" checked aria-label="전체 선택"></th>' +
+      '        <th>순번</th><th>유형</th><th>프로그램명</th><th>강사명/업체명</th><th>대상학년</th>' +
+      '        <th class="num">예상 총액</th><th class="num">3.3% 원천징수</th><th class="num">실지급액</th><th>확인 · 경고</th>' +
+      '      </tr></thead>' +
+      '      <tbody id="nb-batch-tbody"></tbody>' +
+      '      <tfoot id="nb-batch-tfoot"></tfoot>' +
+      '    </table></div>' +
+      '    <p class="hint">표의 <b>행을 클릭</b>하면 그 강사를 위 <b>1·2단계 개별 입력 폼</b>으로 불러와 세부 항목(업체 대표자·사업자등록번호 등)을 수정하고 개별 미리보기·다운로드도 할 수 있습니다. 표의 숫자는 엑셀 파일 기준으로 계산됩니다.</p>' +
+      '    <h3>③ 내보낼 서식 선택</h3>' +
+      '    <div class="nb-batch-outforms">' +
+      '      <label class="check-line-block"><input type="checkbox" data-nb-out="contract" checked><span><b>위수탁 계약서</b><small>개인위탁 서식 85 / 업체 서식 113 — 개인·업체 유형에 맞게 자동 생성</small></span></label>' +
+      '      <label class="check-line-block"><input type="checkbox" data-nb-out="pledge" checked><span><b>서약서·청렴·중립성 서약서</b><small>성범죄·아동학대 전력 조회 동의서 + 청렴 서약서 + 교육의 중립성 준수 서약서 + 개인정보 동의 안내</small></span></label>' +
+      '      <label class="check-line-block"><input type="checkbox" data-nb-out="pay" checked><span><b>강사료 산출·지급 내역서</b><small>3.3% 원천징수(소득세 3% + 지방소득세) 계산표</small></span></label>' +
+      '    </div>' +
+      '    <div class="btn-row nb-batch-actions">' +
+      '      <button type="button" class="btn primary" id="nb-batch-print">🖨 선택 인원 일괄 A4 인쇄 / PDF</button>' +
+      '      <button type="button" class="btn accent" id="nb-batch-hwpx">📦 전체 한글(.hwpx) ZIP</button>' +
+      '      <button type="button" class="btn" id="nb-batch-docx">📦 전체 워드(.docx) ZIP</button>' +
+      '      <button type="button" class="btn" id="nb-batch-xlsx">📊 일괄 요약표(.xlsx)</button>' +
+      '    </div>' +
+      '    <p class="hint">일괄 인쇄는 <b>강사별·서식별로 쪽이 나뉘어</b> 연속 인쇄됩니다. 파일명은 <code>01_피클볼_홍길동_계약서.hwpx</code> 형식(순번_프로그램_강사명_서식)이며, ZIP 안에 <code>00_파일목록.txt</code>가 함께 들어갑니다.</p>' +
+      '  </div>' +
+      '</div>';
+  }
+
+  function nbBatchBase() {
+    var base = S.neulbom || defaultNeulbom();
+    return {
+      org: base.org, headTitle: base.headTitle, orgAddr: base.orgAddr, orgPhone: base.orgPhone,
+      signDate: base.signDate, minutes: base.minutes, minStudents: base.minStudents, subDays: base.subDays,
+      start: base.start, end: base.end
+    };
+  }
+
+  /* 엑셀 행 → 개별 입력 폼과 같은 형태의 입력 객체(학교 공통정보는 1단계 입력값 사용) */
+  function nbBatchRowInput(row) {
+    var base = nbBatchBase();
+    var n = defaultNeulbom();
+    n.org = base.org; n.headTitle = base.headTitle; n.orgAddr = base.orgAddr; n.orgPhone = base.orgPhone;
+    n.signDate = base.signDate; n.minutes = base.minutes || '90'; n.minStudents = base.minStudents || '8'; n.subDays = base.subDays || '15';
+    n.kind = row.kind === 'company' ? 'company' : 'personal';
+    n.program = row.program || '';
+    n.grade = row.grade || '';
+    n.place = row.place || '';
+    n.days = row.days || '';
+    n.time = row.time || '';
+    n.start = row.start || base.start || n.start;
+    n.end = row.end || base.end || n.end;
+    n.sessions = row.sessions || '';
+    n.hours = row.hours || '';
+    n.payMode = row.payMode || 'hour';
+    n.rate = (row.rate != null && row.rate !== '') ? row.rate : 40000;
+    n.students = row.students || '';
+    n.feePerStudent = row.fee || '';
+    n.material = row.material || 0;
+    n.email = row.email || '';
+    n.bank = row.bank || '';
+    n.account = row.account || '';
+    n.special = row.note || '';
+    if (n.kind === 'company') { n.cName = row.name || ''; n.cAddr = row.addr || ''; n.cPhone = row.phone || ''; }
+    else { n.tName = row.name || ''; n.tBirth = row.birth || ''; n.tAddr = row.addr || ''; n.tPhone = row.phone || ''; }
+    return n;
+  }
+
+  function nbBatchInfo(row) {
+    var n = nbBatchRowInput(row);
+    var c = DOC.neulbomCalc(n);
+    var name = c.isPersonal ? c.tName : c.cName;
+    var warns = [];
+    if (c.rate > (c.rateCap || 40000)) warns.push('시간당 40,000원 상한 초과');
+    if (c.students > (c.maxStudents || 20)) warns.push('정원 20명 초과');
+    if (c.students > 0 && c.students < (c.minOpen || 8)) warns.push('8명 미만(폐강 기준)');
+    if (!row.program) warns.push('프로그램명 없음');
+    if (!row.name) warns.push('강사명/업체명 없음');
+    return { n: n, c: c, name: name, warns: warns };
+  }
+
+  function nbBatchSelectedIdx() {
+    var out = [];
+    NB_BATCH.rows.forEach(function (_, i) { if (NB_BATCH.sel[i]) out.push(i); });
+    return out;
+  }
+
+  function nbBatchRender() {
+    var wrap = el('nb-batch-table-wrap'), tbody = el('nb-batch-tbody'), tfoot = el('nb-batch-tfoot');
+    if (!wrap || !tbody) return;
+    var has = NB_BATCH.rows.length > 0;
+    wrap.classList.toggle('hidden', !has);
+    var clearBtn = el('nb-batch-clear'); if (clearBtn) clearBtn.disabled = !has;
+    var cnt = el('nb-batch-count');
+    if (cnt) cnt.textContent = has ? NB_BATCH.rows.length + '명' : '0명';
+    var st = el('nb-batch-status');
+    if (st) {
+      if (!has) st.innerHTML = '아직 올린 명단이 없습니다. ① 양식을 받아 작성한 뒤 ②에서 업로드하세요.';
+      else st.innerHTML = '<b>' + NB_BATCH.rows.length + '명</b>을 메모리로 불러왔습니다' + (NB_BATCH.fileName ? ' (' + esc(NB_BATCH.fileName) + ')' : '') + ' — <b>localStorage에는 저장하지 않았습니다.</b> 아래 표에서 행을 클릭하면 그 강사를 위 개별 입력 폼으로 불러와 수정할 수 있습니다.';
+    }
+    if (!has) { tbody.innerHTML = ''; if (tfoot) tfoot.innerHTML = ''; return; }
+    var html = '';
+    NB_BATCH.rows.forEach(function (row, i) {
+      var inf = nbBatchInfo(row);
+      var c = inf.c;
+      var sel = !!NB_BATCH.sel[i];
+      var badges = inf.warns.length
+        ? inf.warns.map(function (w) { return '<span class="nb-badge warn">⚠ ' + esc(w) + '</span>'; }).join('')
+        : '<span class="nb-badge ok">✓ 확인 OK</span>';
+      html += '<tr data-nb-row="' + i + '"' + (i === NB_BATCH.loadedIdx ? ' class="nb-loaded"' : '') + '>' +
+        '<td class="nb-batch-checkcell"><input type="checkbox" data-nb-row-check="' + i + '"' + (sel ? ' checked' : '') + ' aria-label="' + esc(inf.name) + ' 선택"></td>' +
+        '<td class="num">' + (i + 1) + '</td>' +
+        '<td><span class="nb-badge kind-' + (row.kind === 'company' ? 'company' : 'personal') + '">' + (row.kind === 'company' ? '업체' : '개인') + '</span></td>' +
+        '<td>' + esc(row.program || '-') + '</td>' +
+        '<td><b>' + esc(inf.name || '(없음)') + '</b></td>' +
+        '<td>' + esc(row.grade || '-') + '</td>' +
+        '<td class="num">' + commaJs(c.gross) + '원</td>' +
+        '<td class="num">' + commaJs(c.totalTax) + '원</td>' +
+        '<td class="num">' + commaJs(c.net) + '원</td>' +
+        '<td class="nb-warn-cell">' + badges + '</td>' +
+        '</tr>';
+    });
+    tbody.innerHTML = html;
+    nbBatchRenderTotals();
+    var all = el('nb-batch-all');
+    if (all) {
+      var selCount = nbBatchSelectedIdx().length;
+      all.checked = selCount === NB_BATCH.rows.length;
+      all.indeterminate = selCount > 0 && selCount < NB_BATCH.rows.length;
+    }
+  }
+
+  function nbBatchRenderTotals() {
+    var tfoot = el('nb-batch-tfoot');
+    if (!tfoot) return;
+    var idxs = nbBatchSelectedIdx();
+    var gross = 0, tax = 0, net = 0;
+    idxs.forEach(function (i) {
+      var c = nbBatchInfo(NB_BATCH.rows[i]).c;
+      gross += c.gross; tax += c.totalTax; net += c.net;
+    });
+    tfoot.innerHTML = '<tr class="sum-row" id="nb-batch-total-row">' +
+      '<td></td><td colspan="5">선택 ' + idxs.length + '명 / ' + NB_BATCH.rows.length + '명 합계</td>' +
+      '<td class="num" id="nb-batch-total-gross">' + commaJs(gross) + '원</td>' +
+      '<td class="num" id="nb-batch-total-tax">' + commaJs(tax) + '원</td>' +
+      '<td class="num" id="nb-batch-total-net">' + commaJs(net) + '원</td>' +
+      '<td></td></tr>';
+  }
+
+  function nbBatchSetAll(on) {
+    NB_BATCH.rows.forEach(function (_, i) { NB_BATCH.sel[i] = !!on; });
+    nbBatchRender();
+  }
+
+  function nbBatchOnFile(file) {
+    if (!file) return;
+    var fr = new FileReader();
+    fr.onload = function () {
+      try {
+        var res = DOC.parseNeulbomBatchWorkbook(new Uint8Array(fr.result));
+        if (!res.rows.length) {
+          toast('엑셀에서 읽을 수 있는 강사 행이 없습니다. 양식의 머리글과 강사명을 확인하세요.', 'err');
+          return;
+        }
+        NB_BATCH.rows = res.rows;
+        NB_BATCH.sel = {};
+        res.rows.forEach(function (_, i) { NB_BATCH.sel[i] = true; });
+        NB_BATCH.loadedIdx = -1;
+        NB_BATCH.fileName = file.name;
+        nbBatchRender();
+        toast(res.rows.length + '명을 불러왔습니다. (localStorage 저장 없음)');
+      } catch (e) {
+        console.warn('batch parse:', e);
+        toast('엑셀을 읽지 못했습니다: ' + (e && e.message ? e.message : e), 'err');
+      }
+    };
+    fr.onerror = function () { toast('파일을 읽지 못했습니다.', 'err'); };
+    fr.readAsArrayBuffer(file);
+  }
+
+  function nbBatchClear() {
+    NB_BATCH.rows = []; NB_BATCH.sel = {}; NB_BATCH.loadedIdx = -1; NB_BATCH.fileName = '';
+    var f = el('nb-batch-file'); if (f) { try { f.value = ''; } catch (e) { /* ignore */ } }
+    nbBatchRender();
+    toast('업로드한 명단을 메모리에서 비웠습니다.');
+  }
+
+  /* 개별 입력 폼 칸을 현재 S.neulbom 값으로 맞춘다 (행 클릭 → 폼 불러오기) */
+  function nbSyncFormInputs() {
+    var panel = el('tab-neulbom');
+    if (!panel) return;
+    var n = S.neulbom;
+    qsa('[data-nbf]', panel).forEach(function (inp) {
+      if (inp.closest && inp.closest('#nb-batch-card')) return;
+      var f = inp.getAttribute('data-nbf');
+      var v = n[f];
+      if (v == null) v = '';
+      if (inp.value !== String(v)) inp.value = String(v);
+    });
+    qsa('[data-nbc]', panel).forEach(function (inp) {
+      var id = inp.getAttribute('data-nbc');
+      inp.checked = !!(n.checklist && n.checklist[id]);
+    });
+  }
+
+  function nbBatchLoadRow(i) {
+    var row = NB_BATCH.rows[i];
+    if (!row) return;
+    var n = nbBatchRowInput(row);
+    n.checklist = S.neulbom.checklist || {};
+    n.docView = S.neulbom.docView || 'contract';
+    S.neulbom = n;
+    NB_BATCH.loadedIdx = i;
+    nbSyncFormInputs();
+    renderNeulbomSummary();
+    nbBatchRender();
+    var card = el('tab-neulbom') ? el('tab-neulbom').querySelector('.card') : null;
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toast('[' + (i + 1) + '] ' + (row.name || '강사') + ' 정보를 1·2단계 입력 폼에 불러왔습니다.');
+  }
+
+  function nbBatchFormsSelected() {
+    var list = [];
+    ['contract', 'pledge', 'pay'].forEach(function (k) { if (NB_BATCH.out[k]) list.push(k); });
+    return list;
+  }
+
+  function nbBatchBuildModel(kind, n, c) {
+    if (kind === 'contract') return DOC.buildNeulbomContract(n, c);
+    if (kind === 'pledge') return DOC.buildNeulbomPledge(n, c);
+    if (kind === 'pay') return DOC.buildNeulbomPay(n, c);
+    return [];
+  }
+
+  function nbSafeFilePart(s) {
+    var t = String(s == null ? '' : s).replace(/[\\\/:*?"<>|\r\n\t]/g, '').replace(/\s+/g, '').slice(0, 40);
+    return t || '미지정';
+  }
+
+  function nbBatchPrintHtml() {
+    var idxs = nbBatchSelectedIdx(), forms = nbBatchFormsSelected();
+    var html = [];
+    idxs.forEach(function (ri, si) {
+      var inf = nbBatchInfo(NB_BATCH.rows[ri]);
+      forms.forEach(function (k) {
+        var model = nbBatchBuildModel(k, inf.n, inf.c);
+        html.push('<div class="doc-sheet nb-batch-sheet" data-nb-sheet="' + (si + 1) + '" data-nb-sheet-kind="' + k + '" data-nb-sheet-name="' + esc(inf.name) + '">' + DOC.modelToHtmlInner(model) + '</div>');
+      });
+    });
+    return html.join('\n');
+  }
+
+  function nbBatchPrint() {
+    if (!NB_BATCH.rows.length) { toast('먼저 엑셀 명단을 올려 주세요.', 'err'); return; }
+    var idxs = nbBatchSelectedIdx(), forms = nbBatchFormsSelected();
+    if (!idxs.length) { toast('인쇄할 강사를 선택하세요.', 'err'); return; }
+    if (!forms.length) { toast('내보낼 서식을 하나 이상 선택하세요.', 'err'); return; }
+    el('print-root').innerHTML = nbBatchPrintHtml();
+    window.print();
+  }
+
+  function nbBatchZip(kind) {
+    if (!NB_BATCH.rows.length) { toast('먼저 엑셀 명단을 올려 주세요.', 'err'); return; }
+    var idxs = nbBatchSelectedIdx(), forms = nbBatchFormsSelected();
+    if (!idxs.length) { toast('내려받을 강사를 선택하세요.', 'err'); return; }
+    if (!forms.length) { toast('내보낼 서식을 하나 이상 선택하세요.', 'err'); return; }
+    try {
+      var files = [];
+      var manifest = ['순번\t구분\t강사명/업체명\t프로그램명\t서식\t파일명'];
+      idxs.forEach(function (ri, si) {
+        var inf = nbBatchInfo(NB_BATCH.rows[ri]);
+        var n = inf.n, c = inf.c;
+        var seq = (si + 1 < 10 ? '0' : '') + (si + 1);
+        var prog = nbSafeFilePart(n.program || '프로그램');
+        var nm = nbSafeFilePart(inf.name || '강사');
+        forms.forEach(function (k) {
+          var model = nbBatchBuildModel(k, n, c);
+          var fname = seq + '_' + prog + '_' + nm + '_' + NB_FORM_SHORT[k] + '.' + kind;
+          var u8 = kind === 'hwpx' ? DOC.modelToHwpxU8(model) : DOC.modelToDocxU8(model);
+          files.push({ name: fname, data: u8 });
+          manifest.push([si + 1, n.kind === 'company' ? '업체' : '개인', inf.name, n.program || '', NB_FORM_LABEL[k], fname].join('\t'));
+        });
+      });
+      files.unshift({ name: '00_파일목록.txt', data: new TextEncoder().encode('\uFEFF' + manifest.join('\r\n')) });
+      var zip = DOC.zipStore(files);
+      downloadU8('돌봄방과후_일괄서류_' + idxs.length + '명_' + kind + '.zip', zip, 'application/zip');
+      toast(kind === 'hwpx' ? '한글(.hwpx) ZIP을 내려받았습니다.' : '워드(.docx) ZIP을 내려받았습니다.');
+    } catch (e) {
+      console.error(e);
+      toast('ZIP 생성 중 문제가 생겼습니다: ' + e.message, 'err');
+    }
+  }
+
+  function nbBatchSummaryXlsx() {
+    if (!NB_BATCH.rows.length) { toast('먼저 엑셀 명단을 올려 주세요.', 'err'); return; }
+    var idxs = nbBatchSelectedIdx();
+    if (!idxs.length) { toast('요약표에 넣을 강사를 선택하세요.', 'err'); return; }
+    try {
+      var items = idxs.map(function (ri) { var inf = nbBatchInfo(NB_BATCH.rows[ri]); return { n: inf.n, c: inf.c }; });
+      var u8 = DOC.buildNeulbomBatchSummaryXlsxU8(items, { org: (S.neulbom.org || ''), date: TODAY });
+      if (!u8) throw new Error('엑셀 라이브러리를 불러오지 못했습니다.');
+      downloadU8('돌봄방과후_일괄요약_' + idxs.length + '명.xlsx', u8, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      toast('일괄 요약표(.xlsx)를 내려받았습니다.');
+    } catch (e) {
+      console.error(e);
+      toast('요약표 생성 중 문제가 생겼습니다: ' + e.message, 'err');
+    }
+  }
+
+  function nbBatchTemplateDownload() {
+    try {
+      var u8 = DOC.buildNeulbomBatchTemplateXlsxU8();
+      if (!u8) throw new Error('엑셀 라이브러리를 불러오지 못했습니다.');
+      downloadU8('돌봄방과후_외부강사_일괄등록_양식.xlsx', u8, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      toast('입력용 엑셀 양식을 내려받았습니다. 예시 2행은 지우고 작성하세요.');
+    } catch (e) {
+      console.error(e);
+      toast('양식 생성 중 문제가 생겼습니다: ' + e.message, 'err');
+    }
+  }
+
   function neulbomFieldChange(field, val) {
     var n = S.neulbom;
     if (field === 'kind') { n.kind = val; renderNeulbomSummary(); return; }
@@ -2608,6 +2959,17 @@
     var panel = el('tab-neulbom');
     panel.addEventListener('change', function (ev) {
       var tg = ev.target;
+      if (tg.id === 'nb-batch-file') {
+        var file = tg.files && tg.files[0];
+        if (file) nbBatchOnFile(file);
+        try { tg.value = ''; } catch (e) { /* ignore */ }
+        return;
+      }
+      if (tg.id === 'nb-batch-all') { nbBatchSetAll(tg.checked); return; }
+      var rc = tg.getAttribute && tg.getAttribute('data-nb-row-check');
+      if (rc != null && rc !== '') { NB_BATCH.sel[+rc] = !!tg.checked; nbBatchRender(); return; }
+      var of = tg.getAttribute && tg.getAttribute('data-nb-out');
+      if (of) { NB_BATCH.out[of] = !!tg.checked; return; }
       var f = tg.getAttribute && tg.getAttribute('data-nbf');
       if (f) { neulbomFieldChange(f, readInput(tg)); return; }
       var ck = tg.getAttribute && tg.getAttribute('data-nbc');
@@ -2623,6 +2985,12 @@
       renderNeulbomSummary();
     });
     panel.addEventListener('click', function (ev) {
+      var tr = ev.target.closest ? ev.target.closest('tr[data-nb-row]') : null;
+      if (tr && !(ev.target.closest && ev.target.closest('input,button,a,label,select'))) {
+        var ri = parseInt(tr.getAttribute('data-nb-row'), 10);
+        if (!isNaN(ri)) nbBatchLoadRow(ri);
+        return;
+      }
       var tg = ev.target.closest ? ev.target.closest('button') : null;
       if (!tg) return;
       var n = S.neulbom;
@@ -2641,6 +3009,12 @@
         case 'nb-dl-doc': dlNeulbom('doc'); break;
         case 'nb-dl-docx': dlNeulbom('docx'); break;
         case 'nb-dl-hwpx': dlNeulbom('hwpx'); break;
+        case 'nb-batch-template': nbBatchTemplateDownload(); break;
+        case 'nb-batch-clear': nbBatchClear(); break;
+        case 'nb-batch-print': nbBatchPrint(); break;
+        case 'nb-batch-hwpx': nbBatchZip('hwpx'); break;
+        case 'nb-batch-docx': nbBatchZip('docx'); break;
+        case 'nb-batch-xlsx': nbBatchSummaryXlsx(); break;
         default: break;
       }
     });

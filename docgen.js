@@ -1250,7 +1250,10 @@
       cName: safe(n.cName, '○○업체'), cCeo: safe(n.cCeo, ''), cBizNo: safe(n.cBizNo, ''), cAddr: safe(n.cAddr, ''), cPhone: safe(n.cPhone, ''),
       signDate: n.signDate || '', orgAddr: safe(n.orgAddr, ''), orgPhone: safe(n.orgPhone, ''),
       special: safe(n.special, ''), minStudents: safe(n.minStudents, '10'), subDays: safe(n.subDays, '15'),
-      feePerStudent: (NB.feePerStudent || 900), rateCap: (NB.rateCap || 40000), maxStudents: (NB.maxStudents || 20), minOpen: (NB.minStudents || 8)
+      feePerStudent: (function () { var fv = Number(String(n.feePerStudent == null ? '' : n.feePerStudent).replace(/[,\s원]/g, '')); return (isFinite(fv) && fv > 0) ? fv : (NB.feePerStudent || 900); })(),
+      material: Math.max(0, Number(String(n.material == null ? '' : n.material).replace(/[,\s원]/g, '')) || 0),
+      email: safe(n.email, ''),
+      rateCap: (NB.rateCap || 40000), maxStudents: (NB.maxStudents || 20), minOpen: (NB.minStudents || 8)
     };
   }
 
@@ -1758,12 +1761,271 @@
     return new Uint8Array(arr);
   }
 
+  /* 여러 시트로 된 .xlsx 생성 — sheets: [{ name, aoa, cols? }] */
+  function buildXlsxSheetsU8(sheets) {
+    if (!window.XLSX) return null;
+    var wb = XLSX.utils.book_new();
+    (sheets || []).forEach(function (sh) {
+      var ws = XLSX.utils.aoa_to_sheet(sh.aoa || []);
+      var widths = sh.cols || (function () {
+        var w = [];
+        (sh.aoa || []).forEach(function (r) {
+          (r || []).forEach(function (c, i) {
+            var len = String(c == null ? '' : c).replace(/[^\x00-\xff]/g, '가').length;
+            w[i] = Math.max(w[i] || 8, Math.min(60, len + 2));
+          });
+        });
+        return w;
+      })();
+      if (widths && widths.length) ws['!cols'] = widths.map(function (x) { return { wch: x }; });
+      XLSX.utils.book_append_sheet(wb, ws, sh.name);
+    });
+    var arr = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    return new Uint8Array(arr);
+  }
+
+  /* ============================ 탭3: 엑셀 일괄 등록 · 전체 서류 출력 ============================ */
+  var NB_BATCH_COLUMNS = [
+    '유형(개인/업체)', '프로그램명', '대상학년', '운영장소', '지도요일', '지도시간',
+    '계약시작일', '계약종료일', '총회차/시수', '정원(명)', '단가유형(시간당/1인당/월정액)', '강사료단가',
+    '수용비', '재료비(별도)', '강사명/업체명', '생년월일', '주소', '연락처',
+    '이메일(선택)', '은행명(선택)', '계좌번호(선택)', '비고(선택)'
+  ];
+  var NB_BATCH_EXAMPLE1 = ['개인', '피클볼', '3~6학년', '체육관', '매주 화·목', '14:00~15:30', '2027-03-03', '2028-02-15', '20회/30시간', 15, '시간당', 40000, 900, 0, '홍길동', '1990-01-01', '강원특별자치도 춘천시 동면 만천로 100', '010-0000-0000', 'hong@example.com', '농협', '000-0000-0000', '※ 예시 행 — 실제 명단으로 바꾸세요'];
+  var NB_BATCH_EXAMPLE2 = ['업체', '전통놀이', '1~2학년', '강당', '매주 수', '13:00~14:30', '2027-03-03', '2028-02-15', '24회/36시간', 18, '시간당', 40000, 900, 2000, '(주)늘봄교육', '', '강원특별자치도 춘천시 중앙로 10', '033-000-0000', '', '기업은행', '000-000000-00-000', '※ 예시 행 — 대표자 김늘봄 / 사업자등록번호 000-00-00000']; 
+
+  function nbBatchGuideAoa() {
+    var g = [
+      ['강원특별자치도교육청 채용 통합 길잡이 — 2027 돌봄·방과후(늘봄) 외부강사 엑셀 일괄 등록 양식'],
+      ['※ 「입력양식」 시트의 2~3행은 작성 예시입니다. 예시 행은 지우고 실제 명단을 입력하세요(예시의 이름·연락처·계좌는 모두 가상의 값입니다).'],
+      ['※ 주민등록번호는 적지 마세요 — 계약서·서약서 서명 시 자필로 기재합니다.'],
+      ['※ 이 파일은 브라우저 안에서만 읽으며 서버·localStorage에 저장하지 않습니다. 새로고침하면 목록이 사라지므로 바로 서류로 출력·저장하세요.'],
+      ['※ 계약서의 학교명·학교 주소·학교 전화·기관장 직위는 화면 1단계 공통 학교정보(자동 저장)를 그대로 사용합니다.'],
+      ['※ 업체(기관) 행의 대표자·사업자등록번호는 업로드 후 표에서 해당 행을 클릭해 2단계 입력 폼에 추가로 입력할 수 있습니다.'],
+      [],
+      ['열 이름', '입력 방법', '예시', '주의사항'],
+      ['유형(개인/업체)', '개인 위탁강사는 개인, 업체(기관) 위수탁은 업체', '개인', '비우면 개인으로 처리'],
+      ['프로그램명', '프로그램 이름', '피클볼', '계약서·문서 제목에 표시'],
+      ['대상학년', '대상 학년', '3~6학년', '계약서에 표시'],
+      ['운영장소', '운영 장소', '체육관', '계약서에 표시'],
+      ['지도요일', '지도 요일', '매주 화·목', '계약서에 표시'],
+      ['지도시간', '지도 시간', '14:00~15:30', '계약서에 표시'],
+      ['계약시작일', 'YYYY-MM-DD (또는 2027.3.3)', '2027-03-03', '비우면 2027-03-03'],
+      ['계약종료일', 'YYYY-MM-DD (또는 2028.2.15)', '2028-02-15', '비우면 2028-02-15'],
+      ['총회차/시수', '회차/총시수 순으로 슬래시(/) 구분 — 예: 20회/30시간', '20회/30시간', '숫자 하나만 적으면 회차·시수에 같은 값을 사용'],
+      ['정원(명)', '수강 인원(정원) 숫자', '15', '8명 미만 폐강 기준, 20명 초과 불가 · 1인당 단가 방식의 강사료 계산에 사용'],
+      ['단가유형(시간당/1인당/월정액)', '시간당 · 1인당 · 월정액 중 하나', '시간당', '비우면 시간당'],
+      ['강사료단가', '숫자만 (원 단위, 쉼표 가능)', '40000', '시간당 강사료 최대 40,000원'],
+      ['수용비', '수강 학생 1인당 수용비(원)', '900', '비우면 900원'],
+      ['재료비(별도)', '재료비(별도, 원) — 요약표에 참고 표시', '0', '수강생 별도 부담'],
+      ['강사명/업체명', '개인은 성명, 업체는 업체명', '홍길동', '업체 대표자·사업자등록번호는 업로드 후 행을 클릭해 입력 폼에 추가 입력'],
+      ['생년월일', 'YYYY-MM-DD', '1990-01-01', '업체는 비워도 됨'],
+      ['주소', '주소', '강원특별자치도 춘천시 동면 만천로 100', '업체는 업체 주소'],
+      ['연락처', '전화번호', '010-0000-0000', '업체는 대표 전화'],
+      ['이메일(선택)', '이메일', 'hong@example.com', '참고 정보로만 사용'],
+      ['은행명(선택)', '은행명', '농협', '계약서 강사료 지급계좌에 표시'],
+      ['계좌번호(선택)', '계좌번호', '000-0000-0000', '계약서 강사료 지급계좌에 표시'],
+      ['비고(선택)', '특약사항·비고', '방학 중 운영 없음', '계약서 특약사항에 반영']
+    ];
+    return g;
+  }
+
+  function buildNeulbomBatchTemplateXlsxU8() {
+    var cols = [];
+    NB_BATCH_COLUMNS.forEach(function (h) {
+      var w = String(h).replace(/[^\x00-\xff]/g, '가').length + 4;
+      cols.push(Math.max(12, Math.min(30, w)));
+    });
+    return buildXlsxSheetsU8([
+      { name: '입력양식', aoa: [NB_BATCH_COLUMNS, NB_BATCH_EXAMPLE1, NB_BATCH_EXAMPLE2], cols: cols },
+      { name: '작성안내', aoa: nbBatchGuideAoa(), cols: [28, 48, 32, 44] }
+    ]);
+  }
+
+  function nbPad2(n) { return (n < 10 ? '0' : '') + n; }
+  function nbCleanText(v) {
+    if (v == null) return '';
+    if (v instanceof Date) return nbDateISO(v);
+    return String(v).replace(/\u00a0/g, ' ').trim();
+  }
+  function nbDateISO(v) {
+    if (v == null || v === '') return '';
+    if (v instanceof Date) {
+      if (isNaN(v.getTime())) return '';
+      return v.getFullYear() + '-' + nbPad2(v.getMonth() + 1) + '-' + nbPad2(v.getDate());
+    }
+    if (typeof v === 'number' && isFinite(v)) {
+      try {
+        var dc = window.XLSX && XLSX.SSF && XLSX.SSF.parse_date_code ? XLSX.SSF.parse_date_code(v) : null;
+        if (dc && dc.y) return dc.y + '-' + nbPad2(dc.m) + '-' + nbPad2(dc.d);
+      } catch (e) { /* ignore */ }
+      return '';
+    }
+    var s = String(v).trim();
+    if (!s) return '';
+    var m = s.match(/^(\d{4})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/);
+    if (m) return m[1] + '-' + nbPad2(+m[2]) + '-' + nbPad2(+m[3]);
+    m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m) return m[1] + '-' + m[2] + '-' + m[3];
+    return s;
+  }
+  function nbNum(v) {
+    if (v == null || v === '') return 0;
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    var n = Number(String(v).replace(/[^0-9.\-]/g, ''));
+    return isFinite(n) ? n : 0;
+  }
+  function nbKindOf(v) {
+    var s = String(v == null ? '' : v).trim().toLowerCase();
+    if (s.indexOf('업체') >= 0 || s.indexOf('기관') >= 0 || s.indexOf('company') >= 0 || s === '법인') return 'company';
+    return 'personal';
+  }
+  function nbPayModeOf(v) {
+    var s = String(v == null ? '' : v).trim().toLowerCase();
+    if (s.indexOf('1인') >= 0 || s.indexOf('인당') >= 0 || s.indexOf('student') >= 0) return 'student';
+    if (s.indexOf('월') >= 0 || s.indexOf('month') >= 0) return 'month';
+    return 'hour';
+  }
+  function nbSessHoursOf(v) {
+    if (v == null || v === '') return { sessions: 0, hours: 0 };
+    if (typeof v === 'number' && isFinite(v)) return { sessions: v, hours: v };
+    var nums = (String(v).match(/\d+(?:\.\d+)?/g) || []).map(Number);
+    if (!nums.length) return { sessions: 0, hours: 0 };
+    if (nums.length === 1) return { sessions: nums[0], hours: nums[0] };
+    return { sessions: nums[0], hours: nums[1] };
+  }
+  function nbHeaderKey(h) {
+    var t = String(h == null ? '' : h).replace(/\s+/g, '').toLowerCase();
+    if (!t) return null;
+    if (t.indexOf('단가유형') >= 0) return 'payMode';
+    if (t.indexOf('유형') >= 0) return 'kind';
+    if (t.indexOf('프로그램') >= 0) return 'program';
+    if (t.indexOf('대상학년') >= 0) return 'grade';
+    if (t.indexOf('운영장소') >= 0) return 'place';
+    if (t.indexOf('지도요일') >= 0) return 'days';
+    if (t.indexOf('지도시간') >= 0) return 'time';
+    if (t.indexOf('계약시작') >= 0) return 'start';
+    if (t.indexOf('계약종료') >= 0) return 'end';
+    if (t.indexOf('총회차') >= 0 || t.indexOf('회차') >= 0 || t.indexOf('시수') >= 0) return 'sessHours';
+    if (t.indexOf('정원') >= 0) return 'students';
+    if (t.indexOf('강사료단가') >= 0 || t.indexOf('단가') >= 0) return 'rate';
+    if (t.indexOf('수용비') >= 0) return 'fee';
+    if (t.indexOf('재료비') >= 0) return 'material';
+    if (t.indexOf('강사명') >= 0 || t.indexOf('업체명') >= 0) return 'name';
+    if (t.indexOf('생년월일') >= 0) return 'birth';
+    if (t.indexOf('주소') >= 0) return 'addr';
+    if (t.indexOf('연락처') >= 0 || t.indexOf('전화') >= 0) return 'phone';
+    if (t.indexOf('이메일') >= 0 || t.indexOf('메일') >= 0) return 'email';
+    if (t.indexOf('은행') >= 0) return 'bank';
+    if (t.indexOf('계좌') >= 0) return 'account';
+    if (t.indexOf('비고') >= 0) return 'note';
+    return null;
+  }
+
+  /* 업로드한 엑셀(.xlsx/.xls/.csv)을 읽어 강사 행 배열로 돌려준다. (브라우저 메모리에서만 처리) */
+  function parseNeulbomBatchWorkbook(u8) {
+    if (!window.XLSX) throw new Error('엑셀 라이브러리를 불러오지 못했습니다.');
+    var wb = XLSX.read(u8, { type: 'array', cellDates: true });
+    if (!wb || !wb.SheetNames || !wb.SheetNames.length) throw new Error('시트를 찾을 수 없습니다.');
+    var sheetName = wb.SheetNames.indexOf('입력양식') >= 0 ? '입력양식' : wb.SheetNames[0];
+    var ws = wb.Sheets[sheetName];
+    var aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    var headerRow = -1, colMap = null;
+    for (var r = 0; r < Math.min(aoa.length, 8); r++) {
+      var map = {}, cnt = 0;
+      (aoa[r] || []).forEach(function (cell, ci) {
+        var k = nbHeaderKey(cell);
+        if (k && map[k] == null) { map[k] = ci; cnt++; }
+      });
+      if ((map.name != null) && (map.program != null || map.kind != null) && cnt >= 4) { headerRow = r; colMap = map; break; }
+    }
+    if (headerRow < 0 || !colMap) throw new Error('머리글을 찾지 못했습니다. ① 입력용 엑셀 양식을 받아 그대로 작성했는지 확인하세요.');
+    var rows = [];
+    for (var ri = headerRow + 1; ri < aoa.length; ri++) {
+      var ra = aoa[ri] || [];
+      function g(k) { var ci = colMap[k]; return ci == null ? '' : ra[ci]; }
+      var kind = nbKindOf(g('kind'));
+      var program = nbCleanText(g('program'));
+      var name = nbCleanText(g('name'));
+      var grade = nbCleanText(g('grade'));
+      if (!program && !name && !grade) continue;
+      if (!name) continue;
+      var sh = nbSessHoursOf(g('sessHours'));
+      rows.push({
+        excelRow: ri + 1,
+        kind: kind,
+        program: program,
+        grade: grade,
+        place: nbCleanText(g('place')),
+        days: nbCleanText(g('days')),
+        time: nbCleanText(g('time')),
+        start: nbDateISO(g('start')),
+        end: nbDateISO(g('end')),
+        sessions: sh.sessions,
+        hours: sh.hours,
+        payMode: nbPayModeOf(g('payMode')),
+        rate: nbNum(g('rate')),
+        students: nbNum(g('students')),
+        fee: nbNum(g('fee')),
+        material: nbNum(g('material')),
+        name: name,
+        birth: nbDateISO(g('birth')),
+        addr: nbCleanText(g('addr')),
+        phone: nbCleanText(g('phone')),
+        email: nbCleanText(g('email')),
+        bank: nbCleanText(g('bank')),
+        account: nbCleanText(g('account')),
+        note: nbCleanText(g('note'))
+      });
+    }
+    return { sheetName: sheetName, headerRow: headerRow + 1, headers: aoa[headerRow] || [], rows: rows };
+  }
+
+  /* 일괄 요약표(.xlsx) — items: [{ n: 입력객체, c: neulbomCalc 결과 }], meta: { org, date } */
+  function buildNeulbomBatchSummaryXlsxU8(items, meta) {
+    items = items || []; meta = meta || {};
+    var aoa = [];
+    aoa.push(['강원특별자치도교육청 채용 통합 길잡이 — 2027 돌봄·방과후(늘봄) 외부강사 일괄 요약표']);
+    aoa.push([(meta.org || '') + (meta.date ? ' · 작성일 ' + meta.date : '') + ' · 선택 ' + items.length + '명']);
+    aoa.push([]);
+    var head = ['연번', '구분', '프로그램명', '대상학년', '강사명/업체명', '계약시작일', '계약종료일', '총회차(회)', '총시수(시간)', '단가유형', '강사료단가(원)', '정원(명)', '예상 총액(원)', '소득세(3%)', '지방소득세(10%)', '원천징수 합계(원)', '실지급액(원)', '수용비(원)', '재료비(별도·원)', '비고'];
+    aoa.push(head);
+    var sum = { sessions: 0, hours: 0, students: 0, gross: 0, incomeTax: 0, localTax: 0, totalTax: 0, net: 0, material: 0 };
+    items.forEach(function (it, i) {
+      var n = it.n || {}, c = it.c || {};
+      var name = c.isPersonal ? c.tName : c.cName;
+      aoa.push([
+        i + 1, c.isPersonal ? '개인' : '업체', n.program || '', n.grade || '', name || '',
+        n.start || '', n.end || '', Number(c.sessions) || 0, Number(c.hours) || 0, c.payModeLabel || '',
+        Number(c.rate) || 0, Number(c.students) || 0, Number(c.gross) || 0, Number(c.incomeTax) || 0,
+        Number(c.localTax) || 0, Number(c.totalTax) || 0, Number(c.net) || 0, Number(c.feePerStudent) || 0,
+        nbNum(n.material), n.special || ''
+      ]);
+      sum.sessions += Number(c.sessions) || 0; sum.hours += Number(c.hours) || 0; sum.students += Number(c.students) || 0;
+      sum.gross += Number(c.gross) || 0; sum.incomeTax += Number(c.incomeTax) || 0; sum.localTax += Number(c.localTax) || 0;
+      sum.totalTax += Number(c.totalTax) || 0; sum.net += Number(c.net) || 0; sum.material += nbNum(n.material);
+    });
+    aoa.push(['합계', '총 ' + items.length + '명', '', '', '', '', '', sum.sessions, sum.hours, '', '', sum.students,
+      sum.gross, sum.incomeTax, sum.localTax, sum.totalTax, sum.net, '', sum.material, '']);
+    aoa.push([]);
+    aoa.push(['※ 원천징수 3.3% = 소득세 3% + 지방소득세(소득세의 10%), 각 10원 미만 절사 — 개인 위탁강사(사업소득) 기준입니다.']);
+    aoa.push(['※ 업체(기관) 위수탁은 부가가치세 별도(세금계산서 발행) 대상으로 3.3% 계산은 참고용입니다.']);
+    aoa.push(['※ 주민등록번호는 수집하지 않으며 서명 시 자필로 기재합니다. 이 파일은 브라우저에서 생성된 참고용 초안입니다.']);
+    var cols = [6, 8, 16, 12, 16, 12, 12, 10, 12, 14, 13, 9, 14, 13, 14, 14, 14, 10, 14, 24];
+    return buildXlsxSheetsU8([{ name: '일괄요약', aoa: aoa, cols: cols }]);
+  }
+
   /* ============================ 공개 API ============================ */
   window.GWDoc = {
     escHtml: escHtml, escXml: escXml,
     modelToSheetHtml: modelToSheetHtml, modelToHtmlInner: modelToHtmlInner,
     modelToDocFile: modelToDocFile, modelToDocxU8: modelToDocxU8, modelToHwpxU8: modelToHwpxU8,
     modelToPlainText: modelToPlainText, modelToAoa: modelToAoa, buildXlsxU8: buildXlsxU8,
+    buildXlsxSheetsU8: buildXlsxSheetsU8,
+    NB_BATCH_COLUMNS: NB_BATCH_COLUMNS,
+    buildNeulbomBatchTemplateXlsxU8: buildNeulbomBatchTemplateXlsxU8,
+    parseNeulbomBatchWorkbook: parseNeulbomBatchWorkbook,
+    buildNeulbomBatchSummaryXlsxU8: buildNeulbomBatchSummaryXlsxU8,
     zipStore: zipStore, u8ToBase64: u8ToBase64,
     typeLabel: typeLabel, typeShort: TYPE_SHORT,
     buildTeacherContract: buildTeacherContract, buildPayslip: buildPayslip,
