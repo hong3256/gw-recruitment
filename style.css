@@ -146,6 +146,14 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field > span { font-size: 12.5px; font-weight: 600; color: #3a4a5c; }
 .field > span .muted { font-weight: 400; margin-left: 4px; }
+/* ---------- 공통 학교정보 자동 저장 표시 ---------- */
+.ls-badge {
+  display: inline-block; margin-left: 4px; padding: 1px 6px;
+  border-radius: 999px; background: #e8f5ec; border: 1px solid #b7dcc3;
+  color: #1b6a3c; font-size: 10.5px; font-weight: 600; line-height: 1.5;
+  vertical-align: middle; white-space: nowrap;
+}
+.ls-badge::before { content: "💾 "; }
 .field input, .field select, .field textarea {
   width: 100%; padding: 8px 10px; border-radius: 9px; border: 1.5px solid #cbd5e1;
   background: #fff; outline: none; transition: border-color 0.12s, box-shadow 0.12s;

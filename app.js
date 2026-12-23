@@ -13,6 +13,13 @@
   var esc = DOC.escHtml;
 
   var LS_KEY = 'gwhub.institution.v1';
+  var SCHOOL_LS_KEY = 'gwhub.school.v1';
+  /* 공통 학교정보(세 탭 공유 · localStorage 자동 저장). 근로자·강사 개인정보는 여기에 넣지 않는다. */
+  var SCHOOL_FIELDS = ['schoolName', 'schoolAddress', 'schoolPhone', 'headTitle'];
+  var schoolInfo = { schoolName: '', schoolAddress: '', schoolPhone: '', headTitle: '' };
+  var TEACHER_TO_SCHOOL = { schoolName: 'schoolName', schoolAddress: 'schoolAddress', schoolPhone: 'schoolPhone', headTitle: 'headTitle' };
+  var STAFF_TO_SCHOOL = { org: 'schoolName', orgAddr: 'schoolAddress', phone: 'schoolPhone', headTitle: 'headTitle' };
+  var NB_TO_SCHOOL = { org: 'schoolName', orgAddr: 'schoolAddress', orgPhone: 'schoolPhone', headTitle: 'headTitle' };
   var TODAY = U.toISO(new Date());
 
   function el(id) { return document.getElementById(id); }
@@ -88,7 +95,7 @@
     return {
       start: start, end: end,
       level: '초등학교', city: '춘천시', area: '동면', schoolName: '만천초등학교',
-      mode: 'hourly', subject: '', schoolAddress: '',
+      mode: 'hourly', subject: '', schoolAddress: '', schoolPhone: '',
       hourlyRate: 32000, rateManual: false, special: false,
       dailyRate: 130000, dailyManual: false,
       step: 9, monthlyPay: D.TEACHER_PAY_2026[8], payOverride: false,
@@ -131,7 +138,7 @@
     }
     var firstJob = D.STAFF_GROUPS['무기계약직종'][0];
     return {
-      org: '만천초등학교', headTitle: '학교장', reception: '만천초등학교 행정실', noticeNo: '2026-01',
+      org: '만천초등학교', headTitle: '학교장', reception: '만천초등학교 행정실', noticeNo: '2026-01', orgAddr: '',
       phone: '', email: '', reserveRate: 20, wageYear: 2026, basis: D.STAFF_TEXT.basisDefault,
       jobGroup: '무기계약직종', job: firstJob.name, count: 1, reason: '',
       contractType: '기간제', start: d.hireStart, end: U.addDays(U.addMonths(d.hireStart, 6), -1),
@@ -143,6 +150,131 @@
       ps: { lecturer: false, sportsCoach: false, transportIncl: false, specialOp: false, oneOff: false, substitute: false, service: false },
       sc: defaultStaffContract()
     };
+  }
+
+  /* =====================================================================
+     공통 학교정보 — localStorage 자동 저장 · 탭 1·2·3 동기화
+     저장 대상: 학교명 · 학교 주소 · 학교 전화 · 기관장 직위
+     (근로자·강사 성명·생년월일·주소·연락처 등 개인정보는 저장하지 않는다)
+     ===================================================================== */
+  var SCHOOL_INPUT_SELECTORS = {
+    schoolName: ['#tab-teacher [data-tf="schoolName"]', '#tab-staff [data-sf="org"]', '#tab-neulbom [data-nbf="org"]'],
+    schoolAddress: ['#tab-teacher [data-tf="schoolAddress"]', '#tab-staff [data-sf="orgAddr"]', '#tab-staff [data-scf="orgAddr"]', '#tab-neulbom [data-nbf="orgAddr"]'],
+    schoolPhone: ['#tab-teacher [data-tf="schoolPhone"]', '#tab-staff [data-sf="phone"]', '#tab-staff [data-scf="orgPhone"]', '#tab-neulbom [data-nbf="orgPhone"]'],
+    headTitle: ['#tab-teacher [data-tf="headTitle"]', '#tab-staff [data-sf="headTitle"]', '#tab-neulbom [data-nbf="headTitle"]']
+  };
+  var schoolRefreshTimer = null;
+
+  function pickSchoolValues(obj) {
+    var out = {};
+    if (!obj || typeof obj !== 'object') return out;
+    SCHOOL_FIELDS.forEach(function (k) { if (typeof obj[k] === 'string') out[k] = obj[k]; });
+    return out;
+  }
+  function readSchoolStorage() {
+    try {
+      var raw = localStorage.getItem(SCHOOL_LS_KEY);
+      if (!raw) return null;
+      return pickSchoolValues(JSON.parse(raw));
+    } catch (e) { return null; }
+  }
+  function writeSchoolStorage() {
+    try { localStorage.setItem(SCHOOL_LS_KEY, JSON.stringify(schoolInfo)); return true; } catch (e) { return false; }
+  }
+
+  /* 메모리 상태(세 탭)에 공통 학교정보를 반영 */
+  function applySchoolInfo(info) {
+    if (!info) return;
+    var T = S.teacher, s = S.staff, n = S.neulbom, sc = s && s.sc;
+    if (info.schoolName != null) {
+      var newOrg = String(info.schoolName);
+      if (s) {
+        var oldOrg = s.org || '';
+        s.org = newOrg;
+        /* 접수처가 기관명 기본값('<기관명> 행정실')이면 함께 따라가게 */
+        if (!String(s.reception || '').trim() || s.reception === oldOrg + ' 행정실') s.reception = newOrg + ' 행정실';
+      }
+      if (T) T.schoolName = newOrg;
+      if (n) n.org = newOrg;
+    }
+    if (info.schoolAddress != null) {
+      var addr = String(info.schoolAddress);
+      if (T) T.schoolAddress = addr;
+      if (s) s.orgAddr = addr;
+      if (sc) sc.orgAddr = addr;
+      if (n) n.orgAddr = addr;
+    }
+    if (info.schoolPhone != null) {
+      var tel = String(info.schoolPhone);
+      if (T) T.schoolPhone = tel;
+      if (s) s.phone = tel;
+      if (sc) sc.orgPhone = tel;
+      if (n) n.orgPhone = tel;
+    }
+    if (info.headTitle != null) {
+      var ht = String(info.headTitle);
+      if (T) T.headTitle = ht;
+      if (s) s.headTitle = ht;
+      if (n) n.headTitle = ht;
+    }
+  }
+
+  /* 세 탭의 같은 칸(입력칸) 값을 맞춘다 */
+  function syncSchoolInputs(field, val) {
+    var list = field ? [field] : SCHOOL_FIELDS;
+    list.forEach(function (k) {
+      var v = val != null ? val : schoolInfo[k];
+      v = v == null ? '' : String(v);
+      var sel = SCHOOL_INPUT_SELECTORS[k] && SCHOOL_INPUT_SELECTORS[k].join(',');
+      if (!sel) return;
+      qsa(sel).forEach(function (inp) { if (inp.value !== v) inp.value = v; });
+    });
+    if (S.staff) {
+      qsa('#tab-staff [data-sf="reception"]').forEach(function (inp) { if (inp.value !== (S.staff.reception || '')) inp.value = S.staff.reception || ''; });
+    }
+  }
+
+  function refreshSchoolViews() {
+    schoolRefreshTimer = null;
+    syncSchoolInputs();
+    if (S.teacher && S.teacher.rows !== null && el('t-doc-preview')) renderTeacherPreview();
+    if (S.staff && el('s-doc-preview')) refreshStaff({});
+    if (S.neulbom && el('nb-doc-preview')) renderNeulbomSummary();
+  }
+  function scheduleSchoolViews() {
+    if (schoolRefreshTimer) clearTimeout(schoolRefreshTimer);
+    schoolRefreshTimer = setTimeout(refreshSchoolViews, 120);
+  }
+
+  /* 어느 탭에서든 학교정보 칸을 바꾸면 즉시 저장하고 나머지 탭도 맞춘다 */
+  function setSchoolField(field, val, origin) {
+    if (SCHOOL_FIELDS.indexOf(field) < 0) return;
+    val = val == null ? '' : String(val);
+    schoolInfo[field] = val;
+    var patch = {}; patch[field] = val;
+    applySchoolInfo(patch);
+    writeSchoolStorage();
+    if (S.staff) saveInstitution();
+    syncSchoolInputs(field, val);
+    scheduleSchoolViews();
+  }
+
+  function loadSchoolInfo() {
+    var stored = readSchoolStorage();
+    if (stored) {
+      SCHOOL_FIELDS.forEach(function (k) {
+        if (typeof stored[k] === 'string') { schoolInfo[k] = stored[k]; return; }
+        if (!S.staff) return;
+        schoolInfo[k] = k === 'schoolName' ? (S.staff.org || '') : k === 'schoolPhone' ? (S.staff.phone || '') : k === 'schoolAddress' ? (S.staff.orgAddr || '') : (S.staff.headTitle || '');
+      });
+    } else if (S.staff) {
+      /* 기존 '기관 기본정보' 저장값이 있으면 학교 공통정보로 이어받는다 */
+      schoolInfo.schoolName = S.staff.org || '';
+      schoolInfo.schoolPhone = S.staff.phone || '';
+      schoolInfo.headTitle = S.staff.headTitle || '';
+      schoolInfo.schoolAddress = S.staff.orgAddr || '';
+    }
+    applySchoolInfo(schoolInfo);
   }
 
   /* =====================================================================
@@ -455,7 +587,7 @@
       '    <label class="field req"><span>학교급</span><select id="cls-level" data-tf="level">' + levelOpts + '</select></label>' +
       '    <label class="field req"><span>근무지역 (시·군)</span><select id="cls-city" data-tf="city">' + cityOpts + '</select></label>' +
       '    <label class="field req"><span>읍·면·동</span><select id="cls-area" data-tf="area"></select></label>' +
-      '    <label class="field req"><span>학교명</span><input type="text" id="cls-school" data-tf="schoolName" value="' + esc(T.schoolName) + '" placeholder="예: 만천초등학교"></label>' +
+      '    <label class="field req"><span>학교명 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" id="cls-school" data-tf="schoolName" value="' + esc(T.schoolName) + '" placeholder="예: 만천초등학교"></label>' +
       '    <label class="field req"><span>수업 형태</span><select id="cls-mode" data-tf="mode">' +
       '      <option value="hourly"' + (T.mode === 'hourly' ? ' selected' : '') + '>시간 단위 (몇 시간씩)</option>' +
       '      <option value="daily"' + (T.mode === 'daily' ? ' selected' : '') + '>전일(종일) 근무</option></select></label>' +
@@ -584,16 +716,17 @@
       '<div class="subpanel hidden" data-sub="docs" id="t-panel-docs">' +
       '  <div class="card">' +
       '    <h2><span class="step-no">5</span>계약서 · 급여명세서</h2>' +
-      '    <p class="hint">아래 값은 문서 미리보기·출력에만 쓰이며 <b>저장하지 않습니다.</b> 주민등록번호는 입력칸이 없고, 서명 시 자필로 기재합니다.</p>' +
+      '    <p class="hint">근로자 성명·생년월일·은행·계좌는 문서 미리보기·출력에만 쓰이며 <b>저장하지 않습니다.</b> 학교명·학교 주소·학교 전화·기관장 직위는 <b>브라우저에 자동 저장되어</b> 탭 1·2·3에 함께 쓰입니다. 주민등록번호는 입력칸이 없고, 서명 시 자필로 기재합니다.</p>' +
       '    <div class="form-grid cols-4">' +
       '      <label class="field opt"><span>근로자 성명</span><input type="text" data-tf="empName" value="' + esc(T.empName) + '" placeholder="예: 홍길동"></label>' +
       '      <label class="field opt"><span>생년월일</span><input type="date" data-tf="empBirth" value="' + esc(T.empBirth) + '"></label>' +
-      '      <label class="field opt"><span>학교 주소</span><input type="text" data-tf="schoolAddress" value="' + esc(T.schoolAddress) + '" placeholder="예: 강원특별자치도 춘천시 동면 ○○로 00"></label>' +
+      '      <label class="field opt"><span>학교 주소 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" id="t-school-address" data-tf="schoolAddress" value="' + esc(T.schoolAddress) + '" placeholder="예: 강원특별자치도 춘천시 동면 ○○로 00"></label>' +
+      '      <label class="field opt"><span>학교 전화 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" id="t-school-phone" data-tf="schoolPhone" value="' + esc(T.schoolPhone) + '" placeholder="예: 033-000-0000"></label>' +
       '      <label class="field opt"><span>보수 지급일</span><input type="text" data-tf="payDay" value="' + esc(T.payDay) + '" placeholder="예: 매월 17일"></label>' +
       '      <label class="field opt"><span>은행명</span><input type="text" data-tf="bank" value="' + esc(T.bank) + '" placeholder="예: ○○은행"></label>' +
       '      <label class="field opt"><span>계좌번호</span><input type="text" data-tf="acct" value="' + esc(T.acct) + '" placeholder="예: 000-00-000000"></label>' +
       '      <label class="field opt"><span>발급일·서명일</span><input type="date" data-tf="signDate" value="' + esc(T.signDate) + '"></label>' +
-      '      <label class="field opt"><span>기관장 직위</span><input type="text" data-tf="headTitle" value="' + esc(T.headTitle) + '" placeholder="학교장"></label>' +
+      '      <label class="field opt"><span>기관장 직위 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-tf="headTitle" value="' + esc(T.headTitle) + '" placeholder="학교장"></label>' +
       '    </div>' +
       '    <div class="doc-toolbar">' +
       '      <div class="seg" role="tablist" aria-label="서류 선택">' +
@@ -981,7 +1114,7 @@
       case 'taxMode': T.taxMode = val; break;
       case 'taxAmount': T.taxAmount = num(val); break;
       case 'birthdate': T.birthdate = val; break;
-      case 'empName': case 'empBirth': case 'schoolAddress': case 'payDay': case 'bank': case 'acct': case 'signDate': case 'headTitle':
+      case 'empName': case 'empBirth': case 'schoolAddress': case 'schoolPhone': case 'payDay': case 'bank': case 'acct': case 'signDate': case 'headTitle':
         T[field] = val; break;
       case 'mode': T.mode = val; break;
       case 'level': T.level = val; break;
@@ -993,6 +1126,7 @@
         else if (field.indexOf('sched.') === 0) { T.sched[field.split('.')[1]] = val; T.schedAuto = false; }
         break;
     }
+    if (TEACHER_TO_SCHOOL[field]) setSchoolField(TEACHER_TO_SCHOOL[field], T[field], 'teacher');
     if (field === 'start' || field === 'end' || field === 'mode' || field === 'city' || field === 'area') {
       var typeAfter = teacherType();
       if (typeAfter && typeAfter !== typeBefore) {
@@ -1056,12 +1190,13 @@
         case 'monthlyPay': if (T.payOverride) T.monthlyPay = num(tg.value); break;
         case 'lunchRate': T.lunchRate = num(tg.value); break;
         case 'taxAmount': T.taxAmount = num(tg.value); break;
-        case 'empName': case 'empBirth': case 'schoolAddress': case 'payDay': case 'bank': case 'acct': case 'signDate': case 'headTitle': case 'schoolName': case 'subject':
+        case 'empName': case 'empBirth': case 'schoolAddress': case 'schoolPhone': case 'payDay': case 'bank': case 'acct': case 'signDate': case 'headTitle': case 'schoolName': case 'subject':
           T[field] = tg.value; break;
         default:
           if (field.indexOf('rates.') === 0) T.rates[field.split('.')[1]] = num(tg.value);
           break;
       }
+      if (TEACHER_TO_SCHOOL[field]) setSchoolField(TEACHER_TO_SCHOOL[field], T[field], 'teacher');
       refreshTeacherLight();
     });
 
@@ -1346,22 +1481,23 @@
       '<div class="card">' +
       '  <div class="card-head"><h2><span class="step-no">1</span>기관 · 기본정보</h2>' +
       '    <div class="legend"><span class="pill req-pill">노란 칸 = 꼭</span><span class="pill opt-pill">연두 칸 = 알면 넣어요</span></div></div>' +
-      '  <p class="hint">입력한 내용은 서버로 전송되지 않고 브라우저 안에서만 문서로 만들어집니다. 아래 <b>기관 기본정보</b>만 이 브라우저(localStorage)에 저장됩니다. 공용 PC에서는 저장값을 지워 주세요.</p>' +
+      '  <p class="hint">입력한 내용은 서버로 전송되지 않고 브라우저 안에서만 문서로 만들어집니다. <b>학교명·학교 주소·학교 전화(채용담당자 전화)·기관장 직위</b>는 입력하면 이 브라우저(localStorage)에 <b>자동 저장되어 탭 1·2·3에 함께 쓰입니다.</b> 나머지 기관 기본정보도 저장되며 공용 PC에서는 <b>저장값 지우기</b>를 눌러 주세요.</p>' +
       '  <div class="form-grid cols-4">' +
-      '    <label class="field req"><span>기관명</span><input type="text" id="s-org" data-sf="org" value="' + esc(s.org) + '" placeholder="예: 만천초등학교"></label>' +
-      '    <label class="field req"><span>기관장 직위</span><input type="text" data-sf="headTitle" value="' + esc(s.headTitle) + '" placeholder="예: 학교장"></label>' +
+      '    <label class="field req"><span>기관명 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" id="s-org" data-sf="org" value="' + esc(s.org) + '" placeholder="예: 만천초등학교"></label>' +
+      '    <label class="field req"><span>기관장 직위 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-sf="headTitle" value="' + esc(s.headTitle) + '" placeholder="예: 학교장"></label>' +
       '    <label class="field req"><span>접수처</span><input type="text" data-sf="reception" value="' + esc(s.reception) + '" placeholder="예: 만천초등학교 행정실"></label>' +
       '    <label class="field req"><span>공고번호 (제·호 빼고)</span><input type="text" data-sf="noticeNo" value="' + esc(s.noticeNo) + '" placeholder="예: 2026-01"></label>' +
-      '    <label class="field req"><span>채용담당자 전화</span><input type="text" data-sf="phone" value="' + esc(s.phone) + '" placeholder="예: 033-000-0000"></label>' +
+      '    <label class="field req"><span>채용담당자 전화 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-sf="phone" value="' + esc(s.phone) + '" placeholder="예: 033-000-0000"></label>' +
       '    <label class="field opt"><span>전자우편 접수 주소</span><input type="text" data-sf="email" value="' + esc(s.email) + '" placeholder="예: ****@korea.kr"></label>' +
       '    <label class="field req"><span>예비합격자 비율 (%)</span><input type="number" min="0" max="200" step="5" data-sf="reserveRate" value="' + num(s.reserveRate) + '"></label>' +
       '    <label class="field opt"><span>임금 기준연도</span><input type="number" data-sf="wageYear" value="' + num(s.wageYear) + '"></label>' +
-      '    <label class="field opt span-4"><span>기안 근거 (비우면 공정채용 지침)</span><input type="text" data-sf="basis" value="' + esc(s.basis) + '"></label>' +
+      '    <label class="field opt span-2"><span>학교 주소 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-sf="orgAddr" value="' + esc(s.orgAddr) + '" placeholder="예: 강원특별자치도 춘천시 동면 ○○로 00"></label>' +
+      '    <label class="field opt span-2"><span>기안 근거 (비우면 공정채용 지침)</span><input type="text" data-sf="basis" value="' + esc(s.basis) + '"></label>' +
       '  </div>' +
       '  <div class="row-inline">' +
       '    <button type="button" class="btn sm" id="s-save-inst">기관 정보 저장</button>' +
       '    <button type="button" class="btn sm danger" id="s-clear-inst">저장값 지우기</button>' +
-      '    <span id="s-save-note" class="muted">기관 정보는 이 브라우저에만 저장됩니다.</span>' +
+      '    <span id="s-save-note" class="muted">기관 정보는 이 브라우저에만 저장됩니다. (학교명·주소·전화·직위는 자동 저장·세 탭 공유)</span>' +
       '  </div>' +
       '</div>' +
 
@@ -1584,7 +1720,7 @@
   function saveInstitution() {
     var s = S.staff;
     var data = {
-      org: s.org, headTitle: s.headTitle, reception: s.reception, noticeNo: s.noticeNo,
+      org: s.org, headTitle: s.headTitle, reception: s.reception, noticeNo: s.noticeNo, orgAddr: s.orgAddr,
       phone: s.phone, email: s.email, reserveRate: s.reserveRate, wageYear: s.wageYear, basis: s.basis
     };
     try {
@@ -1602,7 +1738,7 @@
       var raw = localStorage.getItem(LS_KEY);
       if (!raw) { setSaveNote('기관 기본정보는 이 브라우저에만 저장됩니다. (저장된 값 없음)'); return; }
       var d = JSON.parse(raw);
-      ['org', 'headTitle', 'reception', 'noticeNo', 'phone', 'email', 'reserveRate', 'wageYear', 'basis'].forEach(function (k) {
+      ['org', 'headTitle', 'reception', 'noticeNo', 'orgAddr', 'phone', 'email', 'reserveRate', 'wageYear', 'basis'].forEach(function (k) {
         if (d[k] != null) S.staff[k] = d[k];
       });
       setSaveNote('이 브라우저에 저장된 기관 기본정보를 불러왔습니다. (공용 PC에서는 작업 후 지워 주세요)');
@@ -1646,9 +1782,11 @@
       s[field] = saved;
     }
     /* 기관 기본정보는 자동 저장 */
-    if (['org', 'headTitle', 'reception', 'noticeNo', 'phone', 'email', 'reserveRate', 'wageYear', 'basis'].indexOf(field) >= 0) {
+    if (['org', 'headTitle', 'reception', 'noticeNo', 'orgAddr', 'phone', 'email', 'reserveRate', 'wageYear', 'basis'].indexOf(field) >= 0) {
       saveInstitution();
     }
+    /* 학교 공통정보(학교명·주소·전화·기관장 직위)는 세 탭에 공유되도록 저장 */
+    if (STAFF_TO_SCHOOL[field]) setSchoolField(STAFF_TO_SCHOOL[field], s[field], 'staff');
     refreshStaff(opt);
   }
 
@@ -1690,7 +1828,8 @@
       if (tg.type === 'checkbox' || tg.tagName === 'SELECT' || tg.type === 'date' || tg.type === 'number') return; // change에서 처리
       var s = S.staff;
       s[field] = tg.value;
-      if (['org', 'headTitle', 'reception', 'noticeNo', 'phone', 'email', 'basis'].indexOf(field) >= 0) saveInstitution();
+      if (STAFF_TO_SCHOOL[field]) setSchoolField(STAFF_TO_SCHOOL[field], tg.value, 'staff');
+      if (['org', 'headTitle', 'reception', 'noticeNo', 'orgAddr', 'phone', 'email', 'basis'].indexOf(field) >= 0) saveInstitution();
       /* 문서 미리보기만 가볍게 갱신 */
       if (['duties', 'pref', 'req', 'hours', 'workplace', 'payText', 'reason'].indexOf(field) >= 0) {
         if (['duties', 'hours', 'workplace', 'payText'].indexOf(field) >= 0) { autoStaffContract(); syncContractInputs(); renderStaffContractParts(); }
@@ -1704,7 +1843,7 @@
         }
         S.staff._lastOrg = tg.value;
       }
-      if (field === 'org' || field === 'headTitle' || field === 'phone') { renderStaffContractParts(); renderStaffPreview(); }
+      if (field === 'org' || field === 'headTitle' || field === 'phone' || field === 'orgAddr') { renderStaffContractParts(); renderStaffPreview(); }
     });
     panel.addEventListener('focusin', function (ev) {
       var key = ev.target.getAttribute && ev.target.getAttribute('data-cal-key');
@@ -1764,9 +1903,10 @@
         }
         case 's-save-inst': saveInstitution(); toast('기관 기본정보를 이 브라우저에 저장했습니다.'); break;
         case 's-clear-inst':
-          try { localStorage.removeItem(LS_KEY); } catch (e) { /* ignore */ }
-          setSaveNote('저장값을 지웠습니다. (현재 입력칸의 내용은 그대로입니다)');
-          toast('저장된 기관 정보를 지웠습니다.');
+          try { localStorage.removeItem(LS_KEY); localStorage.removeItem(SCHOOL_LS_KEY); } catch (e) { /* ignore */ }
+          schoolInfo = { schoolName: S.teacher.schoolName || '', schoolAddress: S.teacher.schoolAddress || '', schoolPhone: S.teacher.schoolPhone || '', headTitle: S.teacher.headTitle || '' };
+          setSaveNote('저장값을 지웠습니다. (현재 입력칸의 내용은 그대로이며, 다시 입력하면 자동으로 저장됩니다)');
+          toast('저장된 기관·학교 정보를 지웠습니다.');
           break;
         case 's-print': printStaffDoc(); break;
         case 's-dl-doc': dlStaff('doc'); break;
@@ -2035,8 +2175,8 @@
       '    <label class="field opt"><span>소속</span><input type="text" data-scf="panelOrg" value="' + esc(sc.panelOrg) + '" placeholder="비우면 기관명"></label>' +
       '    <label class="field opt"><span>직위</span><input type="text" data-scf="panelTitle" value="' + esc(sc.panelTitle) + '" placeholder="예: 교사 / 외부위원"></label>' +
       '    <label class="field opt"><span>서약서 작성일</span><input type="date" data-scf="panelDate" value="' + esc(sc.panelDate) + '"></label>' +
-      '    <label class="field opt span-2"><span>사용자(기관) 주소</span><input type="text" data-scf="orgAddr" value="' + esc(sc.orgAddr) + '" placeholder="계약서 사용자 주소(선택)"></label>' +
-      '    <label class="field opt span-2"><span>사용자(기관) 전화</span><input type="text" data-scf="orgPhone" value="' + esc(sc.orgPhone) + '" placeholder="비우면 1단계 채용담당자 전화"></label>' +
+      '    <label class="field opt span-2"><span>사용자(기관) 주소 <small class="ls-badge">브라우저에 자동 저장됨 · 세 탭 공유</small></span><input type="text" data-scf="orgAddr" value="' + esc(sc.orgAddr) + '" placeholder="예: 강원특별자치도 춘천시 동면 ○○로 00"></label>' +
+      '    <label class="field opt span-2"><span>사용자(기관) 전화 <small class="ls-badge">브라우저에 자동 저장됨 · 세 탭 공유</small></span><input type="text" data-scf="orgPhone" value="' + esc(sc.orgPhone) + '" placeholder="예: 033-000-0000"></label>' +
       '  </div>' +
 
       '  <div id="sc-status"></div>' +
@@ -2164,6 +2304,12 @@
   function onStaffContractFieldChange(path, val, opt) {
     opt = opt || {};
     var s = S.staff, sc = s.sc;
+    if (path === 'orgAddr' || path === 'orgPhone') {
+      /* 계약서의 사용자(기관) 주소·전화는 공통 학교정보(학교 주소·학교 전화)와 같은 값이다 */
+      setSchoolField(path === 'orgAddr' ? 'schoolAddress' : 'schoolPhone', val, 'staffContract');
+      refreshStaffContract({ syncInputs: false });
+      return;
+    }
     if (path.indexOf('ins.') === 0) {
       setPath(sc, path, !!val);
       sc.insEdited = true;
@@ -2276,16 +2422,16 @@
       '<div class="card">' +
       '  <div class="card-head"><h2><span class="step-no">1</span>위탁 유형 · 기관·프로그램 정보</h2>' +
       '    <div class="legend"><span class="pill req-pill">노란 칸 = 꼭</span><span class="pill opt-pill">연두 칸 = 알면 넣어요</span></div></div>' +
-      '  <p class="hint">근거: 만천초등학교 「2027학년도 돌봄·방과후 운영 계획」·「2027학년도 돌봄·방과후 개인 위탁 외부 강사 채용 계획」 · 강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 85(개인위탁 계약서)·113(업체 위탁 용역표준계약서)·86·87·91·92(서약·동의서) 기준. 입력한 내용은 서버로 전송되지 않고 <b>이 브라우저 안에서만</b> 문서로 만들어지며 저장되지 않습니다.</p>' +
+      '  <p class="hint">근거: 만천초등학교 「2027학년도 돌봄·방과후 운영 계획」·「2027학년도 돌봄·방과후 개인 위탁 외부 강사 채용 계획」 · 강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 85(개인위탁 계약서)·113(업체 위탁 용역표준계약서)·86·87·91·92(서약·동의서) 기준. 입력한 내용은 서버로 전송되지 않고 <b>이 브라우저 안에서만</b> 문서로 만들어집니다. <b>학교명·학교 주소·학교 전화·기관장 직위</b>만 이 브라우저(localStorage)에 <b>자동 저장되어 탭 1·2·3에 함께 쓰이고</b>, 강사·업체 정보(2단계)는 저장하지 않습니다.</p>' +
       '  <div class="form-grid cols-4">' +
       '    <label class="field req"><span>위탁 유형</span><select data-nbf="kind">' +
       '      <option value="personal"' + optSelected('personal', n.kind) + '>개인 위탁강사 (사업소득 3.3%)</option>' +
       '      <option value="company"' + optSelected('company', n.kind) + '>업체(기관) 위수탁</option>' +
       '    </select></label>' +
-      '    <label class="field req span-2"><span>학교명</span><input type="text" data-nbf="org" value="' + esc(nbf(n.org)) + '" placeholder="예: 만천초등학교"></label>' +
-      '    <label class="field req"><span>기관장 직위</span><input type="text" data-nbf="headTitle" value="' + esc(nbf(n.headTitle)) + '" placeholder="예: 학교장"></label>' +
-      '    <label class="field opt span-2"><span>학교 주소</span><input type="text" data-nbf="orgAddr" value="' + esc(nbf(n.orgAddr)) + '" placeholder="예: 강원특별자치도 춘천시 동면 …"></label>' +
-      '    <label class="field opt span-2"><span>학교 전화</span><input type="text" data-nbf="orgPhone" value="' + esc(nbf(n.orgPhone)) + '" placeholder="예: 033-000-0000"></label>' +
+      '    <label class="field req span-2"><span>학교명 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-nbf="org" value="' + esc(nbf(n.org)) + '" placeholder="예: 만천초등학교"></label>' +
+      '    <label class="field req"><span>기관장 직위 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-nbf="headTitle" value="' + esc(nbf(n.headTitle)) + '" placeholder="예: 학교장"></label>' +
+      '    <label class="field opt span-2"><span>학교 주소 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-nbf="orgAddr" value="' + esc(nbf(n.orgAddr)) + '" placeholder="예: 강원특별자치도 춘천시 동면 …"></label>' +
+      '    <label class="field opt span-2"><span>학교 전화 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-nbf="orgPhone" value="' + esc(nbf(n.orgPhone)) + '" placeholder="예: 033-000-0000"></label>' +
       '    <label class="field req span-2"><span>프로그램명</span><input type="text" data-nbf="program" value="' + esc(nbf(n.program)) + '" placeholder="예: 피클볼"></label>' +
       '    <label class="field opt"><span>대상 학년</span><input type="text" data-nbf="grade" value="' + esc(nbf(n.grade)) + '" placeholder="예: 3~6학년"></label>' +
       '    <label class="field opt"><span>운영 장소</span><input type="text" data-nbf="place" value="' + esc(nbf(n.place)) + '" placeholder="예: 체육관"></label>' +
@@ -2447,6 +2593,7 @@
     } else {
       n[field] = val;
     }
+    if (NB_TO_SCHOOL[field]) setSchoolField(NB_TO_SCHOOL[field], n[field], 'neulbom');
     renderNeulbomSummary();
   }
 
@@ -2472,6 +2619,7 @@
       if (!f) return;
       if (tg.type === 'checkbox' || tg.tagName === 'SELECT' || tg.type === 'date' || tg.type === 'number') return;
       S.neulbom[f] = tg.value;
+      if (NB_TO_SCHOOL[f]) setSchoolField(NB_TO_SCHOOL[f], tg.value, 'neulbom');
       renderNeulbomSummary();
     });
     panel.addEventListener('click', function (ev) {
@@ -2631,6 +2779,7 @@
     S.staff = defaultStaff();
     S.neulbom = defaultNeulbom();
     loadInstitution();
+    loadSchoolInfo();
 
     el('tab-teacher').innerHTML = teacherShellHtml();
     el('tab-staff').innerHTML = staffShellHtml();
@@ -2666,6 +2815,17 @@
 
     /* 인쇄 후 정리 */
     window.addEventListener('afterprint', function () { /* print-root는 화면에서 숨김 상태 유지 */ });
+
+    /* 다른 브라우저 탭에서 학교정보를 바꾸면 이 화면도 맞춘다 */
+    window.addEventListener('storage', function (ev) {
+      if (ev.key !== SCHOOL_LS_KEY) return;
+      var info = readSchoolStorage();
+      if (!info) return;
+      SCHOOL_FIELDS.forEach(function (k) { if (typeof info[k] === 'string') schoolInfo[k] = info[k]; });
+      applySchoolInfo(schoolInfo);
+      syncSchoolInputs();
+      refreshSchoolViews();
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

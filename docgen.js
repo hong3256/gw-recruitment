@@ -521,6 +521,7 @@
     var empName = safe(t.empName, '성명 [서명 시 기재]');
     var empBirth = safe(t.empBirth, '서명 시 기재');
     var addr = safe(t.schoolAddress, '');
+    var schoolPhone = safe(t.schoolPhone, '');
     var workLoc = org + (addr ? ' (' + addr + ')' : '');
     var subject = safe(t.subject, '담당 교과 수업 및 학교장이 정하는 업무');
     var payDay = safe(t.payDay, '매월 17일');
@@ -533,7 +534,7 @@
     m.push({ t: 'sub', text: typeLabel(type) + ' · 2026학년도 강원특별자치도교육청 계약제교원 운영 지침 기준' });
     m.push({
       t: 'table', widths: [24, 76], rowLabel: true, rows: [
-        ['임용권자(갑)', org + ' ' + safe(t.headTitle, '학교장') + ' (이하 "갑")'],
+        ['임용권자(갑)', org + ' ' + safe(t.headTitle, '학교장') + (schoolPhone ? ' (☎ ' + schoolPhone + ')' : '') + ' (이하 "갑")'],
         ['근로자(을)', empName + ' (생년월일: ' + empBirth + ') (이하 "을")'],
         ['계약기간', fmtKD(t.start) + ' ~ ' + fmtKD(t.end) + ' (' + calc.contractDays + '일간)'],
         ['근무장소', workLoc],
@@ -580,7 +581,7 @@
     m.push({ t: 'center', text: signDate });
     m.push({
       t: 'table', widths: [50, 50], rowLabel: false, rows: [
-        ['임용권자(갑)\n' + org + ' ' + safe(t.headTitle, '학교장'), '근로자(을)\n' + empName + ' (서명 또는 인)'],
+        ['임용권자(갑)\n' + org + ' ' + safe(t.headTitle, '학교장') + (schoolPhone ? '\n☎ ' + schoolPhone : ''), '근로자(을)\n' + empName + ' (서명 또는 인)'],
         ['주민등록번호: 서명 시 자필 기재', '주민등록번호: 서명 시 자필 기재']
       ]
     });
@@ -597,10 +598,12 @@
     var bank = safe(t.bank, '○○은행');
     var acct = safe(t.acct, '○○○-○○-○○○○○○');
     var signDate = fmtK(t.signDate || t.end);
+    var schoolPhone = safe(t.schoolPhone, '');
+    var schoolAddr = safe(t.schoolAddress, '');
 
     var m = [];
     m.push({ t: 'title', text: '급여명세서' });
-    m.push({ t: 'sub', text: org + ' · 귀속기간: ' + fmtKD(t.start) + ' ~ ' + fmtKD(t.end) + ' (' + calc.contractDays + '일)' });
+    m.push({ t: 'sub', text: org + (schoolAddr ? ' (' + schoolAddr + ')' : '') + ' · 귀속기간: ' + fmtKD(t.start) + ' ~ ' + fmtKD(t.end) + ' (' + calc.contractDays + '일)' });
     m.push({
       t: 'table', widths: [20, 30, 20, 30], rowLabel: true, rows: [
         ['성명', empName, '직위(구분)', typeLabel(type)],
@@ -661,7 +664,7 @@
     m.push({
       t: 'table', widths: [50, 50], rowLabel: false, rows: [
         ['수령인: ' + empName + ' (서명)', '발급일: ' + signDate],
-        ['발행인: ' + org + ' ' + safe(t.headTitle, '학교장') + ' (직인)', '주민등록번호: 서명 시 자필 기재']
+        ['발행인: ' + org + ' ' + safe(t.headTitle, '학교장') + ' (직인)' + (schoolPhone ? ' ☎ ' + schoolPhone : ''), '주민등록번호: 서명 시 자필 기재']
       ]
     });
     m.push({ t: 'small', text: '본 급여명세서는 입력값 기준 참고용 초안이며, 실제 지급액은 학교 회계 절차와 확정된 호봉·요율에 따라 달라질 수 있습니다.' });
@@ -1303,7 +1306,7 @@
       m.push({ t: 'center', text: fmtK(c.signDate) || '년      월      일' });
       m.push({
         t: 'table', widths: [50, 50], rowLabel: false, rows: [
-          ['(위탁자)\n학교명: ' + c.org + '\n학교장: ' + c.headTitle + ' (인)\n주소: ' + (c.orgAddr || ' '), '(수탁자)\n성명: ' + c.tName + ' (인)\n생년월일: ' + c.tBirth + '\n주소: ' + (c.tAddr || ' ')]
+          ['(위탁자)\n학교명: ' + c.org + '\n학교장: ' + c.headTitle + ' (인)\n주소: ' + (c.orgAddr || ' ') + (c.orgPhone ? '\n전화: ' + c.orgPhone : ''), '(수탁자)\n성명: ' + c.tName + ' (인)\n생년월일: ' + c.tBirth + '\n주소: ' + (c.tAddr || ' ')]
         ]
       });
       m.push({ t: 'small', text: '본 계약서는 강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 85(개인위탁)를 바탕으로 입력값을 채운 초안입니다. 주민등록번호 입력란은 제공하지 않으며(서명 시 자필 기재), 실제 사용 전 최신 길라잡이 서식과 결재를 확인하세요.' });
@@ -1313,7 +1316,7 @@
       m.push({ t: 'center', text: '용 역 표 준 계 약 서' });
       m.push({
         t: 'table', widths: [24, 76], rowLabel: true, rows: [
-          ['발주처', c.org + ' ' + c.headTitle],
+          ['발주처', c.org + ' ' + c.headTitle + (c.orgPhone ? ' (☎ ' + c.orgPhone + ')' : '')],
           ['계약상대자 상호·법인명', c.cName],
           ['주소', c.cAddr || ' '],
           ['대표자', c.cCeo || ' '],
