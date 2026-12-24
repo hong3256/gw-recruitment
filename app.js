@@ -78,6 +78,220 @@
     } catch (e) { return false; }
   }
 
+  /* ---------- A4 인쇄: 인쇄용 시트를 A4 세로에 꽉 차게 맞춘다 ----------
+     · 인쇄 직전에 화면 밖(A4 인쇄 폭 194mm)에 시트를 펼쳐 높이를 재면서
+       인쇄 배율(--pz, .doc-sheet.pf 의 글자 크기 = 10.2pt × 배율)을 정한다.
+     · 한 장에 들어가는 서류는 한 장 높이의 95.5%까지 키워(최대 1.5배) 꽉 채우고,
+       날짜·서명·발신명의 블록(.doc-foot)을 쪽 아래에 고정한다.
+     · 여러 쪽 서류는 쪽 나눔을 미리 계산(표 행·서명 블록은 잘리지 않는다는 규칙 반영)해서
+       끝에 몇 줄만 걸쳐 빈 쪽이 생기면 0.85배까지 줄여 앞 쪽수에 맞추고,
+       마지막 쪽이 비면 1.18배까지 키워 채운다.
+     · 바꾸는 것은 인쇄용 CSS(--pz 배율 · .pf-one)뿐 — 화면·계산·내용은 그대로다. */
+  var PRINT_PAGE_MM = 279;        /* A4 세로 297mm - 상하 여백 8mm×2 (여유 2mm) */
+  var PRINT_SIM_MM = 273;         /* 쪽 나눔 계산용 높이(여유 8mm) */
+  var PRINT_FILL_RATIO = 0.955;   /* 한 장에 맞출 때 채우는 높이 비율 */
+  var PRINT_MAX_UP = 1.5;         /* 한 장 서류를 키울 수 있는 최대 배율 */
+  var PRINT_MIN_DOWN = 0.85;      /* 빈 쪽을 없애려고 줄일 수 있는 최소 배율 */
+  var PRINT_MAX_GROW = 1.18;      /* 여러 쪽 서류의 빈 마지막 쪽을 채우려고 키우는 최대 배율 */
+
+  function printSheetMm(sh) { return sh.getBoundingClientRect().height * (25.4 / 96); }
+  /* flex=true 면 서명 블록을 쪽 아래에 고정한(flex) 배치로 높이를 잰다. 측정 중에는 최소 높이를 끈다. */
+  function measurePrintSheet(sh, z, flex) {
+    sh.classList.toggle('pf-one', !!flex);
+    sh.classList.toggle('pf-meas', !!flex);
+    sh.style.setProperty('--pz', String(z));
+    return printSheetMm(sh);
+  }
+  /* 높이가 targetMm 이하가 되는 가장 큰 배율(lo~hi 사이) */
+  function maxZoomForPrint(sh, flex, targetMm, lo, hi) {
+    if (measurePrintSheet(sh, lo, flex) > targetMm) return 0;
+    if (measurePrintSheet(sh, hi, flex) <= targetMm) return hi;
+    for (var i = 0; i < 14; i++) {
+      var mid = (lo + hi) / 2;
+      if (measurePrintSheet(sh, mid, flex) <= targetMm) lo = mid; else hi = mid;
+    }
+    return lo;
+  }
+
+  /* 쪽 나눔 미리 계산: 블록 배치로 펼친 시트에서
+     · 표는 행 단위로 나뉘고(머리글 줄은 다음 쪽에 반복)
+     · .doc-foot(서명·날짜 묶음)과 h2+다음 블록은 통째로 다음 쪽으로
+     · 문단(p)은 줄 단위로 이어지되 외톨이 줄·과부 줄(2줄) 규칙을 따른다고 보고
+     실제 쪽수를 어림한다. */
+  function simulatePrintPages(sh, pageMm) {
+    var k = 25.4 / 96;
+    var st = sh.getBoundingClientRect().top;
+    var kids = Array.prototype.slice.call(sh.children);
+    var units = [];
+    for (var i = 0; i < kids.length; i++) {
+      var c = kids[i];
+      if (!c || c.nodeType !== 1) continue;
+      var r = c.getBoundingClientRect();
+      var top = (r.top - st) * k, bot = (r.bottom - st) * k;
+      if (c.classList.contains('doc-foot')) { units.push({ k: 'atomic', top: top, h: bot - top }); continue; }
+      if (c.tagName === 'TABLE') {
+        var rows = c.querySelectorAll('tr');
+        var heads = c.querySelectorAll('thead tr');
+        var headH = 0;
+        for (var hr = 0; hr < heads.length; hr++) headH += heads[hr].getBoundingClientRect().height * k;
+        for (var ri = 0; ri < rows.length; ri++) {
+          if (Array.prototype.indexOf.call(heads, rows[ri]) >= 0) continue;
+          var rr = rows[ri].getBoundingClientRect();
+          units.push({ k: 'row', top: (rr.top - st) * k, h: rr.height * k, headH: headH });
+        }
+        continue;
+      }
+      if (c.tagName === 'H2' && kids[i + 1]) {
+        var nb = kids[i + 1].getBoundingClientRect();
+        units.push({ k: 'atomic', top: top, h: (nb.bottom - r.top) * k });
+        i++;
+        continue;
+      }
+      if (c.tagName === 'P') {
+        var rng = document.createRange();
+        rng.selectNodeContents(c);
+        var rects = Array.prototype.slice.call(rng.getClientRects()).filter(function (q) { return q.height > 0.5; });
+        rng.detach && rng.detach();
+        if (rects.length >= 2) {
+          units.push({
+            k: 'lines', top: top, h: bot - top,
+            lines: rects.map(function (q) { return [(q.top - st) * k, (q.bottom - st) * k]; })
+          });
+          continue;
+        }
+        units.push({ k: 'atomic', top: top, h: bot - top });
+        continue;
+      }
+      units.push({ k: 'atomic', top: top, h: bot - top });
+    }
+    var pageIdx = 0, shift = 0;
+    for (var u = 0; u < units.length; u++) {
+      var un = units[u];
+      var pageEnd = (pageIdx + 1) * pageMm;
+      if (un.k === 'lines') {
+        var lines = un.lines, L = lines.length, pos = 0, guard = 0;
+        while (guard++ < 60) {
+          pageEnd = (pageIdx + 1) * pageMm;
+          if (lines[L - 1][1] - shift <= pageEnd + 0.01) break;   /* 남은 줄이 이 쪽에 다 들어감 */
+          var fit = 0;
+          for (var j = pos; j < L; j++) { if (lines[j][1] - shift <= pageEnd + 0.01) fit++; else break; }
+          if (fit >= 2 && (L - pos - fit) >= 2) {
+            /* 줄 단위로 나눠 이어짐 */
+            pos += fit; pageIdx++; shift = lines[pos][0] - pageIdx * pageMm;
+          } else {
+            /* 외톨이·과부 줄 규칙: 남은 줄 전체를 다음 쪽으로 */
+            pageIdx++; shift = lines[pos][0] - pageIdx * pageMm;
+          }
+        }
+        continue;
+      }
+      var visTop = un.top - shift;
+      if (visTop + un.h <= pageEnd + 0.01) continue;
+      if (un.k === 'row') {
+        pageIdx++;
+        shift = un.top - (pageIdx * pageMm + (un.headH || 0));
+        continue;
+      }
+      pageIdx++;
+      shift = un.top - pageIdx * pageMm;
+    }
+    return pageIdx + 1;
+  }
+
+  function fitPrintSheets(sheets) {
+    var root = el('print-root');
+    if (!root || !sheets.length) return;
+    root.classList.add('pm');   /* 화면 밖 A4 인쇄 폭(194mm)으로 미리 배치해 높이 측정 */
+    try { fitPrintSheetsIn(root, sheets); } finally { root.classList.remove('pm'); }
+  }
+
+  function fitPrintSheetsIn(root, sheets) {
+    sheets.forEach(function (sh) {
+      sh.classList.remove('pf-one', 'pf-meas');
+      sh.style.setProperty('--pz', '1');
+      var wb = printSheetMm(sh);
+      if (!(wb > 0)) return;
+      var z = 1, onePage = false;
+      var simAt = function (zz) {
+        sh.classList.remove('pf-one', 'pf-meas');
+        sh.style.setProperty('--pz', String(zz));
+        return simulatePrintPages(sh, PRINT_SIM_MM);
+      };
+      if (wb <= PRINT_PAGE_MM * 1.003) {
+        /* 블록 배치로 한 장에 들어감 → 서명 블록 고정(flex) 배치로 다시 잰다.
+           (flex에서는 문단 여백이 합쳐지지 않아 조금 더 높다) */
+        var hf1 = measurePrintSheet(sh, 1, true);
+        if (hf1 <= PRINT_PAGE_MM * 1.003) {
+          onePage = true;
+          z = maxZoomForPrint(sh, true, PRINT_PAGE_MM * PRINT_FILL_RATIO, 1, PRINT_MAX_UP);
+          if (z < 1) z = 1;
+        } else {
+          /* flex 배치로는 살짝 넘침 → 조금 줄여 한 장 + 서명 블록 아래 고정 */
+          var zf = maxZoomForPrint(sh, true, PRINT_PAGE_MM * PRINT_FILL_RATIO, PRINT_MIN_DOWN, 1);
+          if (zf >= PRINT_MIN_DOWN) { z = zf; onePage = true; }
+        }
+      }
+      if (!onePage) {
+        var basePages = simAt(1);
+        if (basePages > 1) {
+          /* 1) 살짝 줄여서 쪽을 하나 줄일 수 있으면 줄인다 */
+          var targetPages = basePages - 1;
+          var zShrink = 0;
+          if (simAt(PRINT_MIN_DOWN) <= targetPages) {
+            var lo = PRINT_MIN_DOWN, hi = 1;
+            for (var i = 0; i < 10; i++) {
+              var mid = (lo + hi) / 2;
+              if (simAt(mid) <= targetPages) lo = mid; else hi = mid;
+            }
+            zShrink = lo * 0.992;   /* 예측 경계에서 살짝 물러나게 */
+          }
+          if (zShrink) {
+            if (targetPages === 1) {
+              /* 한 장으로 접힘 → 서명 블록 고정(flex) 배치로 다시 맞춤 */
+              var z1 = maxZoomForPrint(sh, true, PRINT_PAGE_MM * PRINT_FILL_RATIO, PRINT_MIN_DOWN, zShrink);
+              if (z1 >= PRINT_MIN_DOWN) { z = z1; onePage = true; } else { z = 1; }
+            } else {
+              z = zShrink;
+            }
+          } else {
+            /* 2) 쪽수는 그대로 두고 마지막 쪽이 덜 비도록 조금 키운다 */
+            var zg = maxZoomForPrintSim(sh, simAt, basePages, 1, PRINT_MAX_GROW);
+            if (zg > 1) z = zg * 0.995;
+          }
+        }
+      }
+      z = Math.floor(z * 1000) / 1000;
+      if (z < PRINT_MIN_DOWN) z = PRINT_MIN_DOWN;
+      if (onePage) {
+        measurePrintSheet(sh, z, true);
+        sh.classList.remove('pf-meas');
+      } else {
+        sh.classList.remove('pf-one', 'pf-meas');
+        sh.style.setProperty('--pz', String(z));
+      }
+    });
+  }
+
+  /* 쪽수(simAt)가 maxPages 이하인 가장 큰 배율 */
+  function maxZoomForPrintSim(sh, simAt, maxPages, lo, hi) {
+    if (simAt(lo) > maxPages) return 0;
+    if (simAt(hi) <= maxPages) return hi;
+    for (var i = 0; i < 10; i++) {
+      var mid = (lo + hi) / 2;
+      if (simAt(mid) <= maxPages) lo = mid; else hi = mid;
+    }
+    return lo;
+  }
+
+  function printRootHtml(html) {
+    var root = el('print-root');
+    root.innerHTML = html;
+    var sheets = qsa('.doc-sheet', root);
+    sheets.forEach(function (sh) { sh.classList.add('pf'); });
+    try { fitPrintSheets(sheets); } catch (e) { /* 측정에 실패해도 기본 인쇄 스타일로 출력 */ }
+    window.print();
+  }
+
   /* =====================================================================
      상태
      ===================================================================== */
@@ -1289,8 +1503,7 @@
   function printTeacherDoc() {
     var model = currentTeacherModel();
     if (!model || !model.length) { toast('먼저 근무기간을 입력하세요.'); return; }
-    el('print-root').innerHTML = DOC.modelToSheetHtml(model);
-    window.print();
+    printRootHtml(DOC.modelToSheetHtml(model));
   }
   function teacherFileBase() {
     var T = S.teacher, t = teacherType();
@@ -1949,8 +2162,7 @@
   function printStaffDoc() {
     var model = staffModelForCurrent();
     if (!model || !model.length) { toast('문서를 만들 수 없습니다.'); return; }
-    el('print-root').innerHTML = DOC.modelToSheetHtml(model);
-    window.print();
+    printRootHtml(DOC.modelToSheetHtml(model));
   }
   function staffFileBase() {
     var s = S.staff;
@@ -2373,8 +2585,7 @@
   function printStaffContractDoc() {
     var model = currentContractModel();
     if (!model || !model.length) { toast('문서를 만들 수 없습니다.'); return; }
-    el('print-root').innerHTML = DOC.modelToSheetHtml(model);
-    window.print();
+    printRootHtml(DOC.modelToSheetHtml(model));
   }
   function staffContractFileBase() {
     var names = { contract: '표준근로계약서', pledge: '면접위원서약서', disq: '채용결격사유확인서', exclusion: '비위면직자취업제한체크리스트', fair: '공정수당적정임금안내' };
@@ -2877,8 +3088,7 @@
     var idxs = nbBatchSelectedIdx(), forms = nbBatchFormsSelected();
     if (!idxs.length) { toast('인쇄할 강사를 선택하세요.', 'err'); return; }
     if (!forms.length) { toast('내보낼 서식을 하나 이상 선택하세요.', 'err'); return; }
-    el('print-root').innerHTML = nbBatchPrintHtml();
-    window.print();
+    printRootHtml(nbBatchPrintHtml());
   }
 
   function nbBatchZip(kind) {
@@ -3007,8 +3217,7 @@
       switch (tg.id) {
         case 'nb-print': {
           var model = n.docView === 'pledge' ? lastNeulbomModels.pledge : n.docView === 'pay' ? lastNeulbomModels.pay : n.docView === 'notice' ? lastNeulbomModels.notice : n.docView === 'eval' ? lastNeulbomModels.eval : lastNeulbomModels.contract;
-          el('print-root').innerHTML = DOC.modelToSheetHtml(model);
-          window.print();
+          printRootHtml(DOC.modelToSheetHtml(model));
           break;
         }
         case 'nb-dl-doc': dlNeulbom('doc'); break;
@@ -3760,8 +3969,7 @@
         case 'sub-print': {
           var model = subModelFor(s.docView || 'notice');
           lastSubModels[s.docView || 'notice'] = model;
-          el('print-root').innerHTML = DOC.modelToSheetHtml(model);
-          window.print();
+          printRootHtml(DOC.modelToSheetHtml(model));
           break;
         }
         case 'sub-dl-doc': dlSubstitute('doc'); break;
@@ -3820,8 +4028,7 @@
     var html = forms.map(function (f) {
       return '<div class="doc-sheet nb-batch-sheet" data-sub-sheet="' + f.key + '">' + DOC.modelToHtmlInner(DOC.buildSubForm(f.key, s)) + '</div>';
     }).join('\n');
-    el('print-root').innerHTML = html;
-    window.print();
+    printRootHtml(html);
   }
   function subBatchZip(kind) {
     var s = S.substitute, forms = subSelectedForms();

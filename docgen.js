@@ -194,9 +194,33 @@
   }
 
   /* ============================ 문서 모델 → HTML ============================ */
+  /* 문서 끝부분(날짜·서명·발신명의·근거 각주)은 한 덩어리로 묶어
+     A4 인쇄에서 쪽 아래에 가지런히 놓이도록 .doc-foot 으로 감싼다. (화면 CSS에는 영향 없음) */
+  function closingFootStart(model) {
+    var n = model.length, i = n;
+    while (i > 0 && model[i - 1] && model[i - 1].t === 'small') i--;
+    var j = i;
+    while (j > 0) {
+      var b = model[j - 1]; if (!b) break;
+      var t = b.t;
+      if (t === 'spacer' || t === 'center' || t === 'right' || t === 'table') { j--; continue; }
+      break;
+    }
+    var hasSig = false;
+    for (var k = j; k < i; k++) {
+      var tk = model[k] && model[k].t;
+      if (tk === 'center' || tk === 'right' || tk === 'table') { hasSig = true; break; }
+    }
+    if (hasSig) return j;
+    return i < n ? i : -1;
+  }
+
   function modelToHtmlInner(model) {
     var out = [];
-    model.forEach(function (b) {
+    var footStart = closingFootStart(model);
+    var footOutStart = footStart >= 0 ? -1 : -2;
+    model.forEach(function (b, bi) {
+      if (bi === footStart) footOutStart = out.length;
       if (!b) return;
       switch (b.t) {
         case 'title': out.push('<h1 class="doc-title">' + escHtml(b.text) + '</h1>'); break;
@@ -230,6 +254,11 @@
         default: break;
       }
     });
+    if (footOutStart >= 0 && footOutStart < out.length) {
+      return out.slice(0, footOutStart).join('\n') +
+        (footOutStart > 0 ? '\n' : '') +
+        '<div class="doc-foot">\n' + out.slice(footOutStart).join('\n') + '\n</div>';
+    }
     return out.join('\n');
   }
 

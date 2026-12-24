@@ -472,24 +472,62 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 }
 @media (max-width: 680px) { .sub-form-outforms { grid-template-columns: 1fr; } }
 
-/* ---------- 인쇄 ---------- */
+/* ---------- 인쇄 (A4 세로 꽉 차게) ---------- */
 #print-root { display: none; }
 
+/* 인쇄 높이 측정용: 화면 밖(A4 인쇄 폭 194mm)에 인쇄 시트를 잠깐 펼쳐 높이를 잰다 */
+#print-root.pm {
+  display: block !important; position: absolute !important; left: -20000px !important; top: 0 !important;
+  width: 194mm !important; visibility: hidden !important; pointer-events: none !important;
+}
+
+/* 인쇄용 시트 타이포그래피 — 인쇄 영역의 .doc-sheet.pf 에만 적용(화면 미리보기와 분리).
+   안쪽 크기는 모두 em 상대값이라 --pz 배율(인쇄 직전에 서류 높이를 재어 정함, app.js fitPrintSheets)에 따라
+   글자·여백·표 칸이 한꺼번에 비례해서 커지거나 작아진다. */
+#print-root .doc-sheet.pf {
+  --pz: 1;
+  width: 100% !important; max-width: none !important; min-height: 0;
+  margin: 0 !important; padding: 0 !important; border: none !important; box-shadow: none !important; border-radius: 0 !important;
+  box-sizing: border-box !important; background: #fff; color: #111;
+  font-family: "Batang", "바탕", "AppleMyungjo", "NanumMyeongjo", serif;
+  font-size: calc(10.2pt * var(--pz)); line-height: 1.6;
+}
+/* 한 장에 들어가는 서류: 페이지 높이만큼 펼치고 서명·날짜 블록(.doc-foot)을 맨 아래에 둔다 */
+#print-root .doc-sheet.pf.pf-one {
+  display: flex !important; flex-direction: column !important;
+  min-height: 279mm;
+}
+/* 측정 중에는 최소 높이를 빼고 내용만의 높이를 잰다 */
+#print-root .doc-sheet.pf.pf-one.pf-meas { min-height: 0 !important; }
+#print-root .doc-sheet.pf .doc-title { font-size: 2.08em; letter-spacing: 0.16em; margin: 0 0 0.18em; }
+#print-root .doc-sheet.pf .doc-sub { font-size: 0.93em; margin: 0 0 0.95em; }
+#print-root .doc-sheet.pf .doc-h2 { font-size: 1.16em; margin: 1.15em 0 0.32em; padding-bottom: 0.22em; }
+#print-root .doc-sheet.pf .doc-p { margin: 0.3em 0; }
+#print-root .doc-sheet.pf .doc-small { font-size: 0.82em; margin: 0.72em 0 0; line-height: 1.5; }
+#print-root .doc-sheet.pf .doc-right { margin: 0.38em 0; }
+#print-root .doc-sheet.pf .doc-center { margin: 0.38em 0; }
+#print-root .doc-sheet.pf .doc-spacer { height: 0.95em; }
+#print-root .doc-sheet.pf .doc-table { font-size: 0.92em; margin: 0.4em 0 0.95em; }
+#print-root .doc-sheet.pf .doc-table th, #print-root .doc-sheet.pf .doc-table td { padding: 0.5em 0.65em; }
+#print-root .doc-sheet.pf .draft-pre { border: none !important; background: transparent !important; padding: 0 !important; font-size: 1em; }
+
 @media print {
-  @page { size: A4; margin: 14mm 13mm; }
-  body { background: #fff !important; }
-  .app-shell, .toast-wrap { display: none !important; }
+  @page { size: A4 portrait; margin: 8mm; }
+  html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .app-shell, .toast-wrap, .no-print { display: none !important; }
   #print-root { display: block !important; }
-  #print-root .doc-sheet {
-    box-shadow: none !important; border: none !important; margin: 0 !important; padding: 0 !important;
-    width: auto !important; max-width: none !important; font-size: 10.5pt; line-height: 1.55;
-  }
-  #print-root .doc-title { font-size: 20pt; }
-  #print-root .doc-h2 { font-size: 12pt; }
-  #print-root .doc-table { font-size: 9.5pt; }
-  #print-root .doc-table tr, #print-root .doc-table th, #print-root .doc-table td { break-inside: avoid; }
-  #print-root .doc-h2 { break-after: avoid; }
-  #print-root .draft-pre { border: none !important; background: transparent !important; padding: 0 !important; font-size: 10.5pt; }
+  /* 한 장 서류는 쪽이 갈라지지 않게 */
+  #print-root .doc-sheet.pf.pf-one { break-inside: avoid; page-break-inside: avoid; }
+  /* 표: 머리글 줄 반복 · 행/칸 잘림 방지 · 제목은 표와 함께 */
+  #print-root .doc-sheet.pf .doc-table thead { display: table-header-group; }
+  #print-root .doc-sheet.pf .doc-table tr,
+  #print-root .doc-sheet.pf .doc-table th,
+  #print-root .doc-sheet.pf .doc-table td { break-inside: avoid; page-break-inside: avoid; }
+  #print-root .doc-sheet.pf .doc-h2 { break-after: avoid; page-break-after: avoid; }
+  /* 날짜·서명·발신명의·근거 각주 묶음: 통째로 유지하고, 한 장 서류는 맨 아래에 고정 */
+  #print-root .doc-sheet.pf .doc-foot { break-inside: avoid; page-break-inside: avoid; }
+  #print-root .doc-sheet.pf.pf-one .doc-foot { margin-top: auto; }
   /* 일괄 출력: 강사별·서식별로 쪽 나눔 */
   #print-root .nb-batch-sheet { page-break-after: always; break-after: page; }
   #print-root .nb-batch-sheet:last-child { page-break-after: auto; break-after: auto; }
