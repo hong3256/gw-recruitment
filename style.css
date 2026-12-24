@@ -451,6 +451,27 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   #nb-batch-card .nb-batch-steps, .nb-batch-outforms { grid-template-columns: 1fr; }
 }
 
+/* ---------- 탭4 지방공무원 대체인력 ---------- */
+.sub-doc-tabs { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 10px; }
+.sub-doc-row { display: flex; gap: 8px; align-items: flex-start; }
+.sub-doc-lab { flex: 0 0 44px; font-size: 12px; font-weight: 700; color: var(--navy); padding-top: 7px; }
+.seg.seg-wrap { display: flex; flex-wrap: wrap; border: none; background: transparent; gap: 5px; border-radius: 0; overflow: visible; }
+.seg.seg-wrap .seg-btn { border: 1.5px solid #b9c7d8; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; background: #fff; }
+.seg.seg-wrap .seg-btn + .seg-btn { border-left: 1.5px solid #b9c7d8; }
+.seg.seg-wrap .seg-btn.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+.sub-form-outforms { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sub-form-outforms .check-line-block { margin: 0; padding: 6px 9px; font-size: 12.5px; }
+.sub-agents-table input { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; }
+.sub-agents-table td { padding: 4px 5px; }
+.sub-leave-table th.sub-active, .sub-leave-table td.sub-active { background: #fff6c7 !important; font-weight: 700; }
+.sub-leave-table td { text-align: center; }
+@media (max-width: 980px) {
+  .sub-form-outforms { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sub-doc-row { flex-direction: column; gap: 3px; }
+  .sub-doc-lab { padding-top: 0; }
+}
+@media (max-width: 680px) { .sub-form-outforms { grid-template-columns: 1fr; } }
+
 /* ---------- 인쇄 ---------- */
 #print-root { display: none; }
 

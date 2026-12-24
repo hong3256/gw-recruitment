@@ -1056,7 +1056,7 @@
       if (c.allow.length) m.push({ t: 'p', text: '○ 수당: ' + c.allow.map(function (a) { return a.name + ' ' + comma(a.amount) + '원'; }).join(', ') });
       if (c.isSub) m.push({ t: 'p', text: '○ 보수는 계약 종료 후 (   )일 이내 근로자의 예금계좌에 입금한다(예금계좌: ' + c.acctText + ', 지급방법: ' + c.payMethod + ').' });
       if (c.kind !== '무기계약') m.push({ t: 'p', text: '○ 위 단가가 2027년 적정임금(최저임금 10,700원의 118%, 시급 12,626원)보다 미달하는 경우에는 추가 보전액을 적용받는다.' });
-      if (c.isSub) m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 2027년 공정수당 등은 요건 충족 시 적용받는다(다만, 각종 대체인력은 공정수당 지급 대상에서 제외됨).' });
+      if (c.isSub) m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 2027년 공정수당 등은 요건 충족 시 적용받는다(교육공무직 대체인력(월급제·일급제)은 교육공무직 공정수당 지급 대상에서 제외되며, 일반직 지방공무원 대체인력은 「일반직 지방공무원 대체인력 채용 및 인건비 지원 기준」(2026. 12., 2027. 1. 1. 시행)에 따라 요건 충족 시 적용).' });
     } else if (c.payType === '시급') {
       m.push({ t: 'p', text: '○ 시급: ' + comma(c.basePay) + '원' });
       if (c.allow.length) m.push({ t: 'p', text: '○ 수당: ' + c.allow.map(function (a) { return a.name + ' ' + comma(a.amount) + '원'; }).join(', ') });
@@ -1078,9 +1078,9 @@
     m.push({ t: 'p', text: '○ 지급방법: ' + c.payMethod + ' — 보수는 근로자의 예금계좌에 입금한다(예금계좌: ' + c.acctText + ').' });
     if (c.kind === '기간제') {
       m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 맞춤형복지비, 가족수당, 2027년 공정수당 등은 요건 충족 시 적용받는다.' });
-      m.push({ t: 'p', text: '○ 공정수당: 「교육공무직 공정수당 및 적정임금 등 지급 요령」에 따른 계약기간 1년 미만 기간제근로자에게 계약 만료 시 같은 요령의 지급표에 따라 일시 지급한다(임금에 해당하지 않음).' });
+      m.push({ t: 'p', text: '○ 공정수당: 「교육공무직 공정수당 및 적정임금 등 세부 지급 요령」에 따른 계약기간 1년 미만 기간제근로자에게 계약 만료 시 같은 요령의 지급표에 따라 일시 지급한다(임금에 해당하지 않음).' });
     } else if (c.isSub) {
-      m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 2027년 적정임금 보전액 등은 요건 충족 시 적용받는다(다만, 각종 대체인력은 공정수당 지급 대상에서 제외됨).' });
+      m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 2027년 적정임금 보전액·공정수당 등은 요건 충족 시 적용받는다(교육공무직 대체인력(월급제·일급제)의 공정수당은 지급 대상에서 제외되며, 일반직 지방공무원 대체인력은 「일반직 지방공무원 대체인력 채용 및 인건비 지원 기준」(2026. 12., 2027. 1. 1. 시행)에 따른다).' });
     }
     if (c.nature === '방학중 비상시근무') m.push({ t: 'p', text: '○ 방학이 속한 달(7~8월, 12~2월)은 기본급 및 각종 수당(정액급식비, 직무관련수당 등)을 일할계산하며(달력상 총 일수에서 토요일 제외), 근속수당·정기상여금 및 가족수당·맞춤형복지비는 지급요건 충족 시 전액 지급한다. 방학 중 근무는 별도 합의에 따른다.' });
     if (c.isUltra) m.push({ t: 'p', text: '○ 1주 소정근로시간이 15시간 미만인 초단시간근로자에게는 주휴수당을 지급하지 않는다.' });
@@ -1537,7 +1537,7 @@
     var FAIR = f.fair;
     var m = [];
     m.push({ t: 'title', text: '공정수당 · 적정임금 안내' });
-    m.push({ t: 'sub', text: c.org + ' · ' + c.job + '(' + c.jobGroup + ') · ' + c.kindLabel + ' · 「교육공무직 공정수당 및 적정임금 등 지급 요령」(2026. 12.) 기준' });
+    m.push({ t: 'sub', text: c.org + ' · ' + c.job + '(' + c.jobGroup + ') · ' + c.kindLabel + ' · 「교육공무직 공정수당 및 적정임금 등 세부 지급 요령」(학교지원과-14484, 2026. 12. 16.) 기준' });
     m.push({
       t: 'table', widths: [24, 76], rowLabel: true, rows: [
         ['근로자', c.workerName + (c.workerBirth && c.workerBirth !== '서명 시 기재' ? ' (' + c.workerBirth + ')' : '')],
@@ -1582,7 +1582,7 @@
 
     m.push({ t: 'h2', text: '4. 행정사항' });
     (FAIR.admin || []).forEach(function (a) { m.push({ t: 'p', text: '○ ' + a }); });
-    m.push({ t: 'small', text: '본 안내는 입력값 기준 참고용 초안입니다. 실제 지급 여부·금액은 「교육공무직 공정수당 및 적정임금 등 지급 요령」(2026. 12., 행정국 학교지원과)과 최신 보수표·처우개선 계획, NEIS 인사기록에 따라 확정하세요.' });
+    m.push({ t: 'small', text: '본 안내는 입력값 기준 참고용 초안입니다. 실제 지급 여부·금액은 「교육공무직 공정수당 및 적정임금 등 세부 지급 요령」(학교지원과-14484, 2026. 12. 16.)과 최신 보수표·처우개선 계획, NEIS 인사기록에 따라 확정하세요.' });
     return m;
   }
 
@@ -1590,7 +1590,7 @@
     c = c || staffContractInfo(s, sc);
     var m = [];
     m.push({ t: 'title', text: '표준근로계약서(초단시간 근로자)' });
-    m.push({ t: 'sub', text: '초단시간근로자(1주 15시간 미만) · 「교육공무직 공정수당 및 적정임금 등 지급 요령」(2026. 12.) [별첨 1] 표준근로계약서 기준' });
+    m.push({ t: 'sub', text: '초단시간근로자(1주 15시간 미만) · 「교육공무직 공정수당 및 적정임금 등 세부 지급 요령」(학교지원과-14484, 2026. 12. 16.) [별첨 1] 표준근로계약서 기준' });
     m.push({ t: 'p', text: c.org + ' ' + c.headTitle + '(이하 "사용자"라 함)과 ' + c.workerName + '(이하 "근로자"라 함)은 다음과 같이 근로계약을 체결하고 이를 성실히 준수할 것을 약정한다.' });
     m.push({ t: 'h2', text: '1. 근로계약기간' });
     m.push({ t: 'p', text: (c.isFixed ? ((c.start ? fmtKD(c.start) : '○○○○. ○. ○.') + '부터 ' + (c.end ? fmtKD(c.end) : '○○○○. ○. ○.') + '까지' + (c.contractDays != null ? '(' + c.contractDays + '일간)' : '') + '로 한다.') : ((c.start ? fmtKD(c.start) : '○○○○. ○. ○.') + '부터 기한의 정함이 없는 근로계약을 체결한 것으로 한다.')) });
@@ -1608,7 +1608,7 @@
     m.push({ t: 'p', text: '  가. ' + c.weeklyHoliday + '(1주를 개근한 자에 한함)' });
     m.push({ t: 'p', text: '  나. 노동절(5월 1일)' });
     m.push({ t: 'h2', text: '5. 휴가' });
-    m.push({ t: 'p', text: '○ 연차유급휴가(근로기준법에 준하여 적용). 2027. 3. 1.부터(학교) 주 15시간 미만 초단시간 노동자의 주휴수당·연차수당은 「교육공무직 공정수당 및 적정임금 등 지급 요령」에 따라 소정근로시간에 비례하여 지급한다.' });
+    m.push({ t: 'p', text: '○ 연차유급휴가(근로기준법에 준하여 적용). 2027. 3. 1.부터(학교) 주 15시간 미만 초단시간 노동자의 주휴수당·연차수당은 「교육공무직 공정수당 및 적정임금 등 세부 지급 요령」에 따라 소정근로시간에 비례하여 지급한다.' });
     m.push({ t: 'h2', text: '6. 보수' });
     m.push({ t: 'p', text: '○ 시급: ' + comma(c.basePay) + '원' });
     m.push({ t: 'p', text: '○ 위 시급이 2027년 적정임금(최저임금 10,700원의 118%, 시급 12,626원)보다 미달하는 경우에는 추가 보전액을 적용받는다.' });
@@ -1627,7 +1627,7 @@
         ['주민등록번호: 서명 시 자필 기재', '주민등록번호: 서명 시 자필 기재']
       ]
     });
-    m.push({ t: 'small', text: '본 계약서는 「교육공무직 공정수당 및 적정임금 등 지급 요령」(2026. 12.) [별첨 1] 표준근로계약서(초단시간 근로자)를 바탕으로 입력값을 채운 초안입니다. 주민등록번호 입력란은 제공하지 않으며, 실제 사용 전 학교 서식·결재를 확인하세요.' });
+    m.push({ t: 'small', text: '본 계약서는 「교육공무직 공정수당 및 적정임금 등 세부 지급 요령」(학교지원과-14484, 2026. 12. 16.) [별첨 1] 표준근로계약서(초단시간 근로자)를 바탕으로 입력값을 채운 초안입니다. 주민등록번호 입력란은 제공하지 않으며, 실제 사용 전 학교 서식·결재를 확인하세요.' });
     return m;
   }
 
@@ -2015,6 +2015,799 @@
     return buildXlsxSheetsU8([{ name: '일괄요약', aoa: aoa, cols: cols }]);
   }
 
+  /* ============================ 탭4: 일반직 지방공무원 대체인력 ============================ */
+  function subNum(v) {
+    var n = Number(String(v == null ? '' : v).replace(/[,\s원]/g, ''));
+    return isFinite(n) ? n : 0;
+  }
+  function subMinutes(t) { var m = String(t || '').match(/^(\d{1,2}):(\d{2})/); return m ? (+m[1] * 60 + +m[2]) : 0; }
+  function subHm(t) {
+    var m = String(t || '').match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return String(t || '');
+    return pad2(+m[1]) + '시 ' + m[2] + '분';
+  }
+  function subWorkDayFlags(txt) {
+    var order = ['일', '월', '화', '수', '목', '금', '토'];
+    var flags = [false, false, false, false, false, false, false];
+    var t = String(txt || '');
+    var m = t.match(/([월화수목금토일])\s*요일?\s*[~∼\-–]\s*([월화수목금토일])\s*요일?/);
+    if (m) {
+      var a = order.indexOf(m[1]), b = order.indexOf(m[2]);
+      var n = b >= a ? (b - a + 1) : (7 - a + b + 1);
+      for (var i = 0; i < n; i++) flags[(a + i) % 7] = true;
+      return flags;
+    }
+    var cnt = 0;
+    for (var k = 0; k < 7; k++) if (t.indexOf(order[k]) >= 0) { flags[k] = true; cnt++; }
+    if (!cnt) { flags[1] = flags[2] = flags[3] = flags[4] = flags[5] = true; }
+    return flags;
+  }
+  function subCountWorkDays(start, end, flags, skipHolidays) {
+    if (!start || !end) return 0;
+    var n = 0, d = start, guard = 0;
+    while (d && d <= end && guard < 3700) {
+      var wd = weekday(d);
+      if (flags[wd] && !(skipHolidays && isHoliday(d))) n++;
+      d = addDays(d, 1); guard++;
+    }
+    return n;
+  }
+  function subSeriesShort(s) {
+    if (s.jobSeries === '기타') return safe(s.seriesCustom, '기타');
+    return safe(s.jobSeries, '교육행정');
+  }
+  function subSeriesLabel(s) {
+    var SUB = window.GWHiringData.SUBSTITUTE;
+    if (s.jobSeries === '기타') return safe(s.seriesCustom, '기타');
+    var found = '';
+    (SUB.jobSeries || []).forEach(function (x) { if (x.key === s.jobSeries) found = x.label; });
+    return found || safe(s.jobSeries, '교육행정(일반행정)');
+  }
+  function subCareerPts(months) {
+    var SUB = window.GWHiringData.SUBSTITUTE;
+    var m = subNum(months);
+    var t = SUB.careerTable || [];
+    for (var i = 0; i < t.length; i++) if (m >= t[i].min) return t[i].pts;
+    return 0;
+  }
+  function subCareerLabel(months) {
+    var SUB = window.GWHiringData.SUBSTITUTE;
+    var m = subNum(months);
+    var t = SUB.careerTable || [];
+    for (var i = 0; i < t.length; i++) if (m >= t[i].min) return t[i].label;
+    return '-';
+  }
+  function subQualGrade(score) {
+    var SUB = window.GWHiringData.SUBSTITUTE;
+    var v = subNum(score), g = null;
+    (SUB.qualGrades || []).forEach(function (x) { if (v >= x.min && v <= x.max) g = x; });
+    return g;
+  }
+  function subAgencyReason(key) {
+    var SUB = window.GWHiringData.SUBSTITUTE;
+    var found = null;
+    (SUB.agency.reasons || []).forEach(function (x) { if (x.key === key) found = x; });
+    return found || SUB.agency.reasons[0];
+  }
+  function subReleaseReasonLabel(key) {
+    var map = { return: '복직', expire: '대행기간 만료', fill: '결원보충', hire: '대체인력 채용', etc: '업무대행 필요성 소멸' };
+    return map[key] || '복직';
+  }
+
+  /* 대체인력 계산(기간·지원대상·전형·임금·수당·휴가·업무대행) */
+  function substituteCalc(s) {
+    var SUB = window.GWHiringData.SUBSTITUTE, R = SUB.rules, P = SUB.pay, FAIR = window.GWHiringData.FAIR || {};
+    var start = s.start || '', end = s.end || '';
+    var hasPeriod = !!(start && end && diffDays(start, end) >= 0);
+    var totalDays = hasPeriod ? diffDays(start, end) + 1 : 0;
+    var isCook = s.jobSeries === '조리', isDriver = s.jobSeries === '운전';
+    var monthsRaw = hasPeriod ? totalDays / 30.4375 : 0;
+    var months = Math.round(monthsRaw * 10) / 10;
+    var bucket = -1;
+    if (hasPeriod) {
+      if (end < addMonths(start, 1)) bucket = 0;
+      else if (end < addMonths(start, 3)) bucket = 1;
+      else if (end < addMonths(start, 6)) bucket = 2;
+      else if (end < addMonths(start, 9)) bucket = 3;
+      else if (end < addMonths(start, 12)) bucket = 4;
+      else bucket = 5;
+    }
+    var flags = subWorkDayFlags(s.workDays);
+    var workDaysPerWeek = flags.filter(function (x) { return x; }).length || 5;
+    var breakMin = (subMinutes(s.breakEnd) > subMinutes(s.breakStart)) ? (subMinutes(s.breakEnd) - subMinutes(s.breakStart)) : 0;
+    var workMinPerDay = Math.max(0, subMinutes(s.workEnd) - subMinutes(s.workStart) - breakMin);
+    var dailyHours = Math.round(workMinPerDay / 60 * 10) / 10;
+    var weeklyHours = Math.round(dailyHours * workDaysPerWeek * 10) / 10;
+
+    var res = {
+      sub: SUB, start: start, end: end, hasPeriod: hasPeriod, totalDays: totalDays,
+      months: months, monthsRaw: monthsRaw, bucket: bucket, isCook: isCook, isDriver: isDriver,
+      seriesShort: subSeriesShort(s), seriesLabel: subSeriesLabel(s),
+      flags: flags, workDaysPerWeek: workDaysPerWeek, dailyHours: dailyHours, weeklyHours: weeklyHours,
+      openRecruitRequired: hasPeriod ? (end >= addMonths(start, 3)) : null
+    };
+
+    /* 지원 대상 */
+    var gapRequired = (isCook || isDriver) ? R.gapMinDaysCookDriver : R.gapMinDays;
+    var gapDays = (s.gapDays !== '' && s.gapDays != null) ? subNum(s.gapDays) : ((s.gapStart && s.gapEnd) ? Math.max(0, (diffDays(s.gapStart, s.gapEnd) || 0) + 1) : 0);
+    var reason = s.reason || '휴직';
+    res.reason = reason;
+    res.gapRequired = gapRequired;
+    res.gapDays = gapDays;
+    res.gapEnough = gapDays >= gapRequired;
+    res.noAllocate = reason === '정원미배치';
+    res.exemptAllocated = !!s.exemptAllocated;
+    res.eligibleTarget = res.noAllocate ? true : (!s.exemptAllocated && res.gapEnough);
+
+    /* 계속근로 2년 */
+    var prevMonths = subNum(s.prevServiceMonths);
+    res.prevServiceMonths = prevMonths;
+    res.totalServiceMonths = Math.round((prevMonths + monthsRaw) * 10) / 10;
+    res.serviceOver2y = hasPeriod && res.totalServiceMonths > R.maxYears * 12;
+    res.exceptReturn = !!s.exceptReturn;
+    res.exceptSenior = !!s.exceptSenior;
+    res.serviceOk = !res.serviceOver2y || res.exceptReturn || res.exceptSenior;
+    res.applicantAge = (s.applicantAge === '' || s.applicantAge == null) ? null : subNum(s.applicantAge);
+
+    /* 전형 배점 */
+    res.qualScore = Math.max(0, Math.min(R.docQual, subNum(s.qualScore)));
+    res.qualGrade = subQualGrade(res.qualScore);
+    res.careerMonths = subNum(s.careerMonths);
+    res.careerPts = subCareerPts(s.careerMonths);
+    res.careerLabel = subCareerLabel(s.careerMonths);
+    res.docTotal = res.qualScore + res.careerPts;
+    var iv = {}, ivRaw = {}, ivTotal = 0, ivOver = false;
+    (SUB.interviewItems || []).forEach(function (it) {
+      var raw = (s.interview && s.interview[it.id] != null && s.interview[it.id] !== '') ? subNum(s.interview[it.id]) : 0;
+      ivRaw[it.id] = raw;
+      if (raw > it.max || raw < 0) ivOver = true;
+      var v = Math.max(0, Math.min(it.max, raw));
+      iv[it.id] = v; ivTotal += v;
+    });
+    res.interview = iv;
+    res.interviewRaw = ivRaw;
+    res.interviewOver = ivOver;
+    res.interviewTotal = ivTotal;
+    res.interviewPassLine = R.interview * R.interviewPassRatio;
+    res.interviewPass = ivTotal >= res.interviewPassLine;
+    res.totalScore = res.docTotal + ivTotal;
+    res.scoreDiff = Math.abs(res.docTotal - res.interviewTotal);
+    res.scoreDiffOk = res.scoreDiff <= R.gapMax;
+
+    /* 임금 */
+    var payMode = (s.payMode === 'monthly' || s.payMode === 'daily') ? s.payMode : ((hasPeriod && bucket === 0) ? 'daily' : 'monthly');
+    res.payMode = payMode;
+    var dWage = subNum(s.dailyWage);
+    var dDaysAuto = subCountWorkDays(start, end, flags, true);
+    var dDays = (s.dailyDays !== '' && s.dailyDays != null) ? subNum(s.dailyDays) : dDaysAuto;
+    var dHourly = dailyHours > 0 ? dWage / dailyHours : 0;
+    var weekAllowEligible = !!s.dailyWeekly && weeklyHours >= 15;
+    var weekAllowPerWeek = weekAllowEligible ? Math.floor((weeklyHours / 40) * 8 * dHourly) : 0;
+    var dWeeksAuto = Math.floor(totalDays / 7);
+    var dWeeks = (s.dailyWeeks !== '' && s.dailyWeeks != null) ? subNum(s.dailyWeeks) : dWeeksAuto;
+    res.daily = {
+      wage: dWage, days: dDays, daysAuto: dDaysAuto, hourly: Math.floor(dHourly), daysAvailable: dDaysAuto,
+      weeklyOn: weekAllowEligible, weeklyEligibleByHours: weeklyHours >= 15,
+      weeklyPerWeek: weekAllowPerWeek, weeks: dWeeks, weeksAuto: dWeeksAuto, weeklyTotal: weekAllowPerWeek * dWeeks,
+      base: dWage * dDays, total: dWage * dDays + weekAllowPerWeek * dWeeks,
+      driver: !!s.dailyDriver
+    };
+
+    var base = subNum(s.basePay);
+    var serviceYears = subNum(s.serviceYears);
+    var effYears = Math.min(Math.max(0, serviceYears), P.serviceMaxYears);
+    var servicePay = Math.floor(effYears) * P.servicePerYear;
+    var meal = P.mealMonthly;
+    var risk = isCook ? P.riskMonthly : 0;
+    var spouse = s.famSpouse ? P.familySpouse : 0;
+    var dep = Math.max(0, subNum(s.famDep)) * P.familyDep;
+    var ch1 = s.famChild1 ? P.child1 : 0;
+    var ch2 = s.famChild2 ? P.child2 : 0;
+    var ch3 = Math.max(0, subNum(s.famChild3)) * P.child3;
+    var family = spouse + dep + ch1 + ch2 + ch3;
+    var fixedMonthly = base + servicePay + meal + risk;
+    var monthlyTotal = fixedMonthly + family;
+    var adequate = P.adequateMonthly2027;
+    var adequateBase = base + servicePay + meal;
+    var adequateGap = Math.max(0, adequate - adequateBase);
+    /* 명절휴가비 자동 추정: 2027년 설날(2.6)·추석(9.15) 지급기준일이 계약기간에 포함되는지 */
+    var autoHoliday = 0;
+    if (hasPeriod) {
+      if (start >= '2027-01-01' && end <= '2027-12-31') {
+        if ('2027-02-06' >= start && '2027-02-06' <= end) autoHoliday++;
+        if ('2027-09-15' >= start && '2027-09-15' <= end) autoHoliday++;
+      } else {
+        autoHoliday = monthsRaw >= 12 ? 2 : (monthsRaw >= 6 ? 1 : 0);
+      }
+    }
+    var holidayCount = (s.holidayCount === '0' || s.holidayCount === '1' || s.holidayCount === '2') ? Number(s.holidayCount) : autoHoliday;
+    var holidayBonus = holidayCount * P.holidayOnce;
+    var ordinaryMonthly = base + servicePay + meal;
+    var hourlyOrdinary = ordinaryMonthly > 0 ? Math.floor(ordinaryMonthly / R.monthlyHours) : 0;
+    var otH = subNum(s.otHours), nightH = subNum(s.nightHours);
+    var holH = Math.min(8, subNum(s.holHours)), holOtH = subNum(s.holOtHours), unusedDays = subNum(s.unusedLeaveDays);
+    var otPay = Math.floor(hourlyOrdinary * 1.5 * otH);
+    var nightPay = Math.floor(hourlyOrdinary * 0.5 * nightH);
+    var holPay = Math.floor(hourlyOrdinary * 1.5 * holH + hourlyOrdinary * 2.0 * holOtH);
+    var unusedPay = Math.floor(hourlyOrdinary * 8 * unusedDays);
+    res.monthly = {
+      base: base, serviceYears: serviceYears, servicePay: servicePay, meal: meal, risk: risk,
+      spouse: spouse, dep: dep, ch1: ch1, ch2: ch2, ch3: ch3, family: family,
+      fixedMonthly: fixedMonthly, monthlyTotal: monthlyTotal,
+      adequate: adequate, adequateBase: adequateBase, adequateGap: adequateGap,
+      autoHoliday: autoHoliday, holidayCount: holidayCount, holidayBonus: holidayBonus,
+      hourlyOrdinary: hourlyOrdinary, otH: otH, nightH: nightH, holH: holH, holOtH: holOtH, unusedDays: unusedDays,
+      otPay: otPay, nightPay: nightPay, holPay: holPay, unusedPay: unusedPay,
+      extrasTotal: otPay + nightPay + holPay + unusedPay
+    };
+
+    /* 공정수당(계약기간 1년 미만, 공정수당 지급표 기준) */
+    var allowanceEligible = false, allowanceAmount = 0, allowanceBracket = '', allowanceCalc = '', allowanceReason = '';
+    if (!hasPeriod) allowanceReason = '근로계약 기간(시작일·종료일)을 입력하면 공정수당을 계산합니다.';
+    else if (end >= addMonths(start, 12)) allowanceReason = '근로계약 기간이 1년 이상 — 퇴직금 지급 대상(공정수당 미지급).';
+    else {
+      allowanceEligible = true;
+      var table = FAIR.allowanceTable || [];
+      var whFactor = weeklyHours / 40;
+      if (bucket === 0) {
+        var d = parseISO(end);
+        var dim = d ? daysInMonth(d.getFullYear(), d.getMonth()) : 30;
+        var rawAmt = (FAIR.allowanceBaseUnder1Month || 382000) / dim * totalDays * whFactor;
+        allowanceBracket = '1개월 미만(2개월 미만 구간 일할계산)';
+        allowanceAmount = Math.floor(rawAmt / 10) * 10;
+        allowanceCalc = '(' + comma(FAIR.allowanceBaseUnder1Month || 382000) + '원 ÷ ' + dim + '일 × ' + totalDays + '일)' + (whFactor !== 1 ? ' × (' + weeklyHours + '시간 ÷ 40시간)' : '') + ' = ' + comma(allowanceAmount) + '원(10원 미만 절사)';
+      } else {
+        var b = null;
+        for (var i = 0; i < table.length; i++) { if (end < addMonths(start, table[i].max)) { b = table[i]; break; } }
+        if (!b) b = table[table.length - 1];
+        var baseAmt = b.amount;
+        allowanceAmount = Math.floor(baseAmt * whFactor);
+        allowanceBracket = b.label;
+        allowanceCalc = comma(baseAmt) + '원(1주 40시간 기준)' + (whFactor !== 1 ? ' × (' + weeklyHours + '시간 ÷ 40시간)' : '') + ' = ' + comma(allowanceAmount) + '원';
+      }
+    }
+    res.allowanceEligible = allowanceEligible;
+    res.allowanceAmount = allowanceAmount;
+    res.allowanceBracket = allowanceBracket;
+    res.allowanceCalc = allowanceCalc;
+    res.allowanceReason = allowanceReason;
+
+    /* 퇴직금 */
+    var retireEligible = hasPeriod && (res.totalServiceMonths >= (SUB.retirement.minYears || 1) * 12);
+    var retireYears = retireEligible ? Math.floor(res.totalServiceMonths / 12 * 10) / 10 : 0;
+    var dbPerYear = Math.floor(monthlyTotal * 12 / 365 * 30);
+    var dcPerYear = Math.floor(monthlyTotal);
+    res.retire = {
+      eligible: retireEligible, years: retireYears, dbPerYear: dbPerYear, dcPerYear: dcPerYear,
+      dbTotal: Math.floor(dbPerYear * (res.totalServiceMonths / 12)), dcTotal: Math.floor(dcPerYear * (res.totalServiceMonths / 12))
+    };
+
+    /* 복무·기타유급휴가 */
+    res.leave = { bucket: bucket, cols: SUB.leave.colsShort, rows: [] };
+    var sickProrated = hasPeriod ? Math.round(SUB.leave.sicknessAnnualDays * monthsRaw / 12 * 10) / 10 : 0;
+    res.sickProrated = sickProrated;
+    (SUB.leave.rows || []).forEach(function (row) {
+      var val = row.values[bucket >= 0 ? bucket : 0];
+      if (val === '월할') val = '연 60일 월할(약 ' + sickProrated + '일)';
+      if (val === '조례') val = '복무조례 [별표3]';
+      res.leave.rows.push({ id: row.id, label: row.label, value: val, note: row.note || '', active: bucket >= 0 });
+    });
+
+    /* 업무대행공무원 */
+    var ag = SUB.agency;
+    var personsRaw = Math.floor(subNum(s.agPersons) || 1);
+    var persons = Math.max(1, Math.min(9, personsRaw));
+    var agReason = subAgencyReason(s.agReason);
+    var agDays = (s.agStart && s.agEnd && diffDays(s.agStart, s.agEnd) >= 0) ? diffDays(s.agStart, s.agEnd) + 1 : 0;
+    var agMonths = agDays ? (agDays / 30.4375) : 0;
+    var agProblems = [];
+    if (personsRaw > ag.maxPersons) agProblems.push('업무대행공무원은 5인 이내로 지정해야 합니다(현재 ' + personsRaw + '인).');
+    if (agReason.maxMonths != null && agDays > 0 && agMonths >= agReason.maxMonths) agProblems.push('「' + agReason.label + '」은 ' + agReason.period + ' 결원만 수당 지급 대상입니다(대행기간 ' + Math.round(agMonths * 10) / 10 + '개월).');
+    if (agReason.minDays > 0 && agDays > 0 && agDays < agReason.minDays) agProblems.push('「' + agReason.label + '」은 ' + agReason.minDays + '일 이상 연속된 결원만 해당합니다(대행기간 ' + agDays + '일).');
+    if (agReason.parental && !agDays) agProblems.push('대행기간(시작일·종료일)을 입력하면 지급 기간을 확인할 수 있습니다.');
+    var agSubHired = !!s.agSubHired;
+    var agPerPerson = agSubHired ? 0 : Math.floor(ag.monthly / persons);
+    res.agency = {
+      persons: persons, personsRaw: personsRaw, reason: agReason, days: agDays, months: Math.round(agMonths * 10) / 10,
+      subHired: agSubHired, monthly: ag.monthly, perPerson: agPerPerson,
+      eligible: !agSubHired && agProblems.length === 0, problems: agProblems,
+      bad: s.agStart && s.agEnd && diffDays(s.agStart, s.agEnd) < 0
+    };
+
+    res.payModeLabel = payMode === 'daily' ? '일급제' : '월급제';
+    return res;
+  }
+
+  function subDutyLines(text) {
+    var lines = String(text == null ? '' : text).split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!lines.length) return '◦ 업무내용';
+    return lines.map(function (x) { return '◦ ' + x.replace(/^[◦\-·]\s*/, ''); }).join('\n');
+  }
+  function subAgents(s) {
+    var arr = (s.agents && s.agents.length) ? s.agents : [];
+    var n = Math.max(1, Math.min(9, Math.floor(subNum(s.agPersons) || 1)));
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var a = arr[i] || {};
+      out.push({
+        pos: safe(a.pos, ''), name: safe(a.name, ''), start: a.start || s.agStart || '', end: a.end || s.agEnd || '', duty: safe(a.duty, '')
+      });
+    }
+    return out;
+  }
+
+  /* [예시문1] 공고문 */
+  function buildSubNotice(s) {
+    var c = substituteCalc(s);
+    var SUB = c.sub;
+    var org = safe(s.org, '○○기관(학교)'), headTitle = safe(s.headTitle, '학교장');
+    var noticeNo = safe(String(s.noticeNo || '').replace(/제|호/g, '').trim(), '2027-01');
+    var cnt = Math.max(1, subNum(s.count) || 1);
+    var phone = safe(s.orgPhone, '033-000-0000');
+    var email = safe(s.email, '');
+    var seriesShort = c.seriesShort;
+    var m = [];
+    m.push({ t: 'sub', text: '【' + org + ' 공고 제' + noticeNo + '호】' });
+    m.push({ t: 'title', text: org + ' 지방공무원 대체인력 채용공고' });
+    m.push({ t: 'p', text: org + '에서 근무할 지방공무원 대체인력을 아래와 같이 채용공고 합니다.' });
+    m.push({ t: 'center', text: fmtK(s.noticeDate || s.start || '') });
+    m.push({ t: 'center', text: org + ' ' + headTitle });
+
+    m.push({ t: 'h2', text: 'Ⅰ. 채용인원 및 담당업무' });
+    m.push({
+      t: 'table', head: ['채용분야', '채용인원', '채용기간', '담당업무'], widths: [22, 10, 26, 42],
+      rows: [['지방공무원\n대체인력\n(' + seriesShort + ')', cnt + '명', fmtK(c.start) + '\n~ ' + fmtK(c.end), subDutyLines(s.duties)]]
+    });
+
+    m.push({ t: 'h2', text: 'Ⅱ. 근무조건' });
+    m.push({ t: 'p', text: '1. 근무기간: ' + fmtK(c.start) + ' ~ ' + fmtK(c.end) + ' <주 ' + c.workDaysPerWeek + '일(' + comma(c.weeklyHours) + '시간) 근무>' });
+    m.push({ t: 'p', text: '   ※ 채용일정에 따라 변경될 수 있으며, 계약기간 내 지방공무원 복귀(충원)시 자동 계약 종료' });
+    m.push({ t: 'p', text: '2. 근무시간: ' + subHm(s.workStart) + ' ~ ' + subHm(s.workEnd) + ' (휴게시간: ' + subHm(s.breakStart) + ' ~ ' + subHm(s.breakEnd) + '), 근무일: ' + safe(s.workDays, '월요일 ~ 금요일') });
+    m.push({ t: 'p', text: '3. 근무장소(부서): ' + safe(s.workplace || s.dept, org + ' (' + seriesShort + ')') });
+    m.push({ t: 'p', text: '4. 휴게 및 휴일: 「근로기준법」 제54조(휴게), 같은 법 제55조(휴일), 근로계약서 상 명시된 휴게 및 휴일을 따름' });
+    var payLine;
+    if (c.payMode === 'daily') {
+      payLine = '5. 보수: 일급제(일용 대체인력 단가 ' + comma(c.daily.wage) + '원' + (c.daily.weeklyOn ? ', 주휴수당 지급' : '') + ')';
+    } else {
+      payLine = '5. 보수: 월급제(기본급 ' + comma(c.monthly.base) + '원, 정액급식비 ' + comma(c.monthly.meal) + '원, ' +
+        (c.monthly.servicePay > 0 ? '근속수당 ' + comma(c.monthly.servicePay) + '원' : '근속수당<요건 충족 시 지급>') +
+        (c.monthly.risk > 0 ? ', 위험수당 ' + comma(c.monthly.risk) + '원' : '') +
+        ', 가족수당<요건 충족 시 지급>, ○○수당<요건 충족 시 지급>)';
+    }
+    m.push({ t: 'p', text: payLine });
+    m.push({ t: 'p', text: '   ※ 4대보험 가입(본인부담금은 보수에서 공제)' });
+    m.push({ t: 'p', text: '   ※ 공정수당 및 적정임금 요건 충족 시 지급' });
+    if (c.payMode === 'monthly' && c.monthly.adequateGap > 0) {
+      m.push({ t: 'p', text: '   ※ 2027년 적정임금(월 ' + comma(c.monthly.adequate) + '원)보다 위 월 임금이 미달하는 경우 추가 보전액을 적용받음(예상 보전액 ' + comma(c.monthly.adequateGap) + '원)' });
+    }
+    if (c.payMode === 'monthly') m.push({ t: 'p', text: '   ※ 임금 지급일: 매월 말일' });
+
+    m.push({ t: 'h2', text: 'Ⅲ. 채용기준 및 방법' });
+    m.push({ t: 'p', text: '1. 응시자격' });
+    m.push({ t: 'p', text: '  가. 응시연령: 만18세 이상(' + fmtK(s.noticeDate || s.start) + ' 기준)' });
+    m.push({ t: 'p', text: '  나. 응시자격' });
+    m.push({ t: 'p', text: '   - 「아동·청소년의 성보호에 관한 법률」 제56조에 따라 취업이 제한되는 성범죄자가 아닌 사람' });
+    m.push({ t: 'p', text: '      · 「아동·청소년의 성보호에 관한 법률」 제56조 해당기관에 한함(확인 후 공고시 삭제)' });
+    m.push({ t: 'p', text: '   - 「아동복지법」 제29조의3에 따라 취업이 제한되는 아동학대 관련 범죄전력자가 아닌 사람' });
+    m.push({ t: 'p', text: '      · 「아동복지법」 제29조의3 해당기관에 한함(확인 후 공고시 삭제)' });
+    m.push({ t: 'p', text: '   - 「부패방지 및 권익위원회의 설치와 운영에 관한 법률」 제82조에 따라 취업이 제한되는 비위면직자가 아닌 사람' });
+    m.push({ t: 'p', text: '   - 「장애인복지법」 제59조의3에 따라 취업이 제한되지 않은 사람' });
+    m.push({ t: 'p', text: '      · 「장애인등에 대한 특수교육법」 제2조10호에 따른 특수학교(급) 및 같은 법 제11조에 따른 특수교육지원센터에 한함(확인 후 공고시 삭제)' });
+    m.push({ t: 'p', text: '2. 우대조건: ' + safe(s.pref, '해당 없음(기관 실정에 따라 자격증 소지자, 기관(학교) 근무 경력자 등 우대사항 명시)') });
+    m.push({ t: 'p', text: '3. 채용방법' });
+    m.push({ t: 'p', text: '  가. 1차(서류심사): 직무수행에 관련되는 서류를 서면으로 심사' });
+    m.push({ t: 'p', text: '  나. 2차(면접심사): 1차(서류심사) 합격자에 대하여 면접을 실시하여 최종 합격자 선발' });
+    m.push({ t: 'p', text: '  ※ ' + (c.openRecruitRequired ? '채용기간이 3개월 이상으로 공개경쟁채용이 필수입니다.' : '채용기간이 3개월 미만(또는 긴급한 사업 수행)으로 공고를 생략할 수 있으나, 공개경쟁채용 원칙에 따라 공고합니다.') });
+
+    m.push({ t: 'h2', text: 'Ⅳ. 채용일정' });
+    m.push({
+      t: 'table', head: ['구분', '일정', '비고'], widths: [30, 42, 28], rows: [
+        ['채용공고', fmtK(s.noticeStart || s.noticeDate) + ' ~ ' + fmtK(s.noticeEnd || s.applyEnd || ''), '기관 누리집 등'],
+        ['서류접수', fmtK(s.applyStart || '') + ' ~ ' + fmtK(s.applyEnd || ''), safe(s.reception, org + ' 행정실')],
+        ['1차(서류심사) 합격자 발표', fmtK(s.docPass || ''), '기관 홈페이지 공고'],
+        ['2차(면접심사)', fmtK(s.interviewDate || ''), '서류심사 합격자 대상'],
+        ['최종 합격자 발표', fmtK(s.finalPass || ''), '기관 홈페이지 공고'],
+        ['추가 서류 제출', fmtK(s.extraDocs || s.finalPass || ''), '최종합격자'],
+        ['근로계약 체결', fmtK(s.contractDate || s.signDate || c.start), '신체검사 등 결과 확인 후']
+      ]
+    });
+
+    m.push({ t: 'h2', text: 'Ⅴ. 전형방법' });
+    var ratio = Math.max(1, subNum(s.docPassRatio) || 3);
+    m.push({ t: 'p', text: '1. 1차 서류심사(50점): 자격 25점 + 경력 25점. 응시자의 제출된 서류에 대하여 전형요소의 배점기준으로 검토하여 채용인원의 ' + ratio + '배수에 해당하는 인원을 1단계 합격자로 선발하며, 동점자가 있을 경우에는 모두 합격자로 처리함' });
+    m.push({ t: 'p', text: '2. 2차 면접심사(50점): 1차 합격자를 대상으로 인품과 당해 직무수행에 필요한 능력 및 적격성을 검증하며, 합격기준에 해당되지 아니하면 채용인원을 선발하지 아니할 수 있음' });
+    m.push({ t: 'p', text: '   ※ 면접시험 합격기준(면접시험 영역 배점의 50%) 미만인 자는 과락으로 불합격 처리' });
+    m.push({ t: 'p', text: '3. 최종 합격자 선발: 최종합격자는 서류전형(1차)과 면접전형(2차)의 합산결과 고득점자 순으로 선발. 합산결과 동점자가 있을 경우 면접 → 경력 → 자격 전형 고득점자 순으로 최종 합격자를 선발' });
+    m.push({ t: 'p', text: '※ 기본 배점 기준 5점의 범위 안에서 전형요소 점수를 가감하거나 조정할 수 있으며, 1차와 2차의 점수차가 10점의 범위를 넘을 수 없음' });
+    m.push({
+      t: 'table', head: ['단계', '전형요소', '배점', '점수부여 방법'], widths: [16, 18, 12, 54], rows: [
+        ['서류전형\n(1차)', '자격', '25점', '대체직종 관련성을 고려하여 점수 부여'],
+        ['', '경력', '25점', '대체인력경력 및 유사직종 근무경력에 따른 차등 점수 부여(36월 이상 25점 ~ 6월 미만 7점)'],
+        ['면접전형\n(2차)', '면접', '50점', '면접 평가 요소를 분류하여 평가 단위별로 나누어 차등 점수 부여(만점의 50% 미만 과락)'],
+        ['합계', '', '100점', '']
+      ]
+    });
+
+    m.push({ t: 'h2', text: 'Ⅵ. 제출서류' });
+    m.push({ t: 'p', text: '1. 1차 서류심사 제출서류' });
+    SUB.firstRoundDocs.forEach(function (d, i) { m.push({ t: 'p', text: '  ' + '가나다라마바사아자차'.charAt(i) + '. ' + d }); });
+    m.push({ t: 'p', text: '2. 최종합격자 제출서류' });
+    SUB.finalDocs.forEach(function (d, i) { m.push({ t: 'p', text: '  ' + '가나다라마바사아자차'.charAt(i) + '. ' + d }); });
+
+    m.push({ t: 'h2', text: 'Ⅶ. 유의사항' });
+    m.push({ t: 'p', text: '1. 「채용절차의 공정화에 관한 법률」에 따라 채용 여부가 확정된 이후 최종합격자를 제외한 응시자는 제출한 채용서류의 반환을 청구하는 경우 본인임을 확인하여 반환합니다.' });
+    m.push({ t: 'p', text: '2. 응시원서 등에 허위기재 또는 기재 착오, 누락, 서류 미제출, 연락불능 등으로 인한 불이익은 모두 응시자 책임으로 합니다.' });
+    m.push({ t: 'p', text: '3. 응시원서 접수 결과 응시자가 모집 인원수와 같거나 미달되더라도 사정 결과 부적격자로 확인되는 경우 선발하지 않을 수 있습니다.' });
+    m.push({ t: 'p', text: '4. 최종 합격자가 임용포기할 경우 불합격자 중에서 다음 순위 고득점자를 합격 처리하되, 적격자가 없는 경우 재공고합니다.' });
+    m.push({ t: 'p', text: '5. 합격자는 성범죄 경력조회, 아동학대관련 범죄 전력조회, 건강검진결과 등에 이상이 없어야 하며, 결격사유가 있을 경우 합격을 취소합니다.' });
+    m.push({ t: 'p', text: '6. 기타 자세한 사항은 ' + safe(s.reception, org + ' 행정실') + ' 업무담당자(☏ ' + phone + (email ? ', ' + email : '') + ')에게 문의하시기 바랍니다.' });
+    m.push({ t: 'small', text: '근거: 「' + SUB.basis + '」 [예시문1] 공고문. 세부 지급 요령: ' + SUB.fairRuleShort });
+    return m;
+  }
+
+  /* [예시문2] 표준근로계약서(월급제/일급제) */
+  function buildSubContract(s) {
+    var c = substituteCalc(s);
+    var SUB = c.sub;
+    var org = safe(s.org, '○○기관(학교)'), headTitle = safe(s.headTitle, '학교장');
+    var m = [];
+    m.push({ t: 'title', text: '표준근로계약서' });
+    m.push({ t: 'sub', text: (c.payMode === 'daily' ? '(□월급제  ☑일급제 대체인력)' : '(☑월급제  □일급제 대체인력)') });
+    m.push({ t: 'p', text: org + ' ' + headTitle + '(이하 "사용자"라 함)과 ○○○(이하 "근로자"라 함)은 다음과 같이 근로계약을 체결하고 이를 성실히 준수할 것을 약정한다.' });
+
+    m.push({ t: 'h2', text: '1. 근로계약기간' });
+    m.push({ t: 'p', text: fmtK(c.start) + '부터 ' + fmtK(c.end) + '까지로 하며 근로계약 기간 도중 원 근로자가 복직(복귀)하거나 충원되는 경우, 본 근로계약을 자동으로 종료된 것으로 한다.' });
+
+    m.push({ t: 'h2', text: '2. 근무장소 및 업무내용' });
+    m.push({ t: 'p', text: '○ 근무장소(부서): ' + safe(s.workplace || s.dept, org) });
+    m.push({ t: 'p', text: '○ 직 종: ' + c.seriesLabel });
+    m.push({ t: 'p', text: '○ 업무내용: ' + safe(s.duties, '') });
+    m.push({ t: 'p', text: '○ 사용자는 필요하다고 인정할 경우에는 근로자의 의견을 들어 근무장소 또는 업무를 변경할 수 있다.' });
+
+    m.push({ t: 'h2', text: '3. 근로시간 및 휴게시간' });
+    m.push({ t: 'p', text: '○ 근로시간: ' + subHm(s.workStart) + '부터 ' + subHm(s.workEnd) + '까지 (휴게시간: ' + subHm(s.breakStart) + '부터 ' + subHm(s.breakEnd) + '까지)' });
+    m.push({ t: 'p', text: '○ 사용자는 필요한 경우에는 근로자와 합의하여 1주 12시간을 한도로 근로시간을 연장할 수 있다.' });
+
+    m.push({ t: 'h2', text: '4. 근로일 및 휴일' });
+    m.push({ t: 'p', text: '○ 근로일: ' + safe(s.workDays, '월요일 ~ 금요일') });
+    m.push({ t: 'p', text: '○ 휴일' });
+    m.push({ t: 'p', text: '   가. 주휴일(' + safe(s.weeklyHoliday, '일요일') + ')(1주 동안의 소정근로일을 개근한 자에 한함)' });
+    m.push({ t: 'p', text: '   나. 노동절(5월 1일)' });
+    m.push({ t: 'p', text: '   다. 관공서의 공휴일(일요일은 제외) 및 대체공휴일' });
+
+    m.push({ t: 'h2', text: '5. 휴 가' });
+    m.push({ t: 'p', text: '○ 연차유급휴가는 「근로기준법」 제60조(연차 유급휴가)를 따른다.' });
+    m.push({ t: 'p', text: '○ 연차유급휴가 이외의 휴가는 「일반직 지방공무원 대체인력 채용 및 인건비 지원 기준」 "Ⅱ. 대체인력 채용 및 근로 기준 6. 복무관리"에서 정하는 바에 따른다.' });
+
+    if (c.payMode === 'daily') {
+      m.push({ t: 'h2', text: '6. 보 수(일급제 대체인력)' });
+      m.push({ t: 'p', text: '○ 일용 대체인력 단가: ' + comma(c.daily.wage) + '원' });
+      m.push({ t: 'p', text: '   위 단가가 2027년 적정임금보다 미달하는 경우에는 추가 보전액을 적용받는다.' });
+      m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 2027년 공정수당 등은 요건 충족 시 적용받는다.' });
+      m.push({ t: 'p', text: '○ 보수는 계약 종료 후 (      )일 이내 근로자의 예금계좌에 입금한다.' });
+      m.push({ t: 'p', text: '   (예금계좌번호: 서명 시 기재)' });
+    } else {
+      var mo = c.monthly;
+      m.push({ t: 'h2', text: '6. 보 수(월급제 대체인력)(처우개선 시 처우개선 계획에서 정한 적용 시점부터 처우개선분 반영)' });
+      m.push({ t: 'p', text: '○ 월 임금(' + comma(mo.monthlyTotal) + '원)은 아래와 같이 한다.' });
+      m.push({ t: 'p', text: '   가. 기본급: ' + comma(mo.base) + '원' });
+      m.push({ t: 'p', text: '   나. 근속수당: ' + comma(mo.servicePay) + '원' + (mo.servicePay > 0 ? '(지방공무원 대체인력 경력 ' + Math.floor(mo.serviceYears) + '년)' : '(요건 충족시 기재)') });
+      m.push({ t: 'p', text: '   다. 정액급식비: ' + comma(mo.meal) + '원' });
+      if (mo.risk > 0) m.push({ t: 'p', text: '   라. 위험수당(조리직렬): ' + comma(mo.risk) + '원' });
+      else m.push({ t: 'p', text: '   라. ○○수당(직무관련수당):          원(요건 충족시 기재)' });
+      m.push({ t: 'p', text: '   마. 위 월 임금이 2027년 적정임금보다 미달하는 경우에는 추가 보전액을 적용받는다.' });
+      if (mo.adequateGap > 0) m.push({ t: 'p', text: '   ※ 2027년 적정임금(월 ' + comma(mo.adequate) + '원) 대비 최저임금 해당 항목(기본급+근속수당+정액급식비) 부족액 ' + comma(mo.adequateGap) + '원 → 추가 보전액으로 적용' });
+      if (mo.family > 0) m.push({ t: 'p', text: '   ※ 가족수당 ' + comma(mo.family) + '원(요건 충족 시 지급 — 배우자·부양가족·자녀 순위별 지급)' });
+      m.push({ t: 'p', text: '○ 연 단위 임금은 아래와 같이 한다.' });
+      m.push({ t: 'p', text: '   가. 명절휴가비: 연 ' + comma(mo.holidayBonus) + '원(설 및 추석 재직자에 한함, 요건 충족 시 기재)' + (mo.holidayCount === 0 ? ' — 현재 계약기간 기준 지급기준일 재직 예상 없음' : '') });
+      m.push({ t: 'p', text: '   나. 정기상여금: 연          원(요건 충족 시 기재) — 2027. 1. 1. 현재 근로계약 관계, 주 15시간 이상, 근로계약기간 1년 이상, 정기상여금 산정기간 근무자' });
+      m.push({ t: 'p', text: '○ 기타 복리후생적 금품인 2027년 공정수당 등은 요건 충족 시 적용받는다.' });
+      m.push({ t: 'p', text: '○ 보수는 매월 말일에 지급한다(다만, 지급일이 토요일 또는 공휴일인 경우에는 그 전일로 한다).' });
+      m.push({ t: 'p', text: '○ 보수는 근로자의 예금계좌에 입금한다(예금계좌번호: 서명 시 기재).' });
+    }
+
+    m.push({ t: 'h2', text: '7. 청렴 성실의무' });
+    m.push({ t: 'p', text: '"근로자"는 근로계약에 따라 성실하게 근무해야 하며, 청렴한 강원교육환경 조성을 위하여 『강원특별자치도교육감 소속 공무원 행동강령』을 준용하여 직무를 수행한다.' });
+
+    m.push({ t: 'h2', text: '8. 기타' });
+    m.push({ t: 'p', text: '이 계약서에서 정하지 아니한 사항은 「근로기준법」 등 노동관계법령에서 정하는 바에 따른다.' });
+
+    m.push({ t: 'spacer' });
+    m.push({ t: 'center', text: fmtK(s.signDate || s.contractDate || c.start) });
+    m.push({
+      t: 'table', widths: [50, 50], rowLabel: false, rows: [
+        ['(사용자)\n기관명: ' + org + '\n대표자: ' + headTitle + ' (서명 또는 인)', '(근로자)\n성명: ○○○ (서명 또는 인)\n생년월일: 서명 시 기재'],
+        ['주소: ' + safe(s.orgAddr, '') + '\n전화: ' + safe(s.orgPhone, ''), '주소: 서명 시 기재\n전화: 서명 시 기재']
+      ]
+    });
+    m.push({ t: 'small', text: '근거: 「' + SUB.basis + '」 [예시문2] 근로계약서(예시). 「' + SUB.detailPayRule + '」 적용. 주민등록번호 입력란은 제공하지 않으며 서명 시 자필 기재합니다. 실제 사용 전 학교 서식·결재를 확인하세요.' });
+    return m;
+  }
+
+  /* [예시문3] 업무대행공무원 지정 */
+  function buildSubAppoint(s) {
+    var c = substituteCalc(s);
+    var A = c.agency;
+    var org = safe(s.org, '○○기관(학교)'), headTitle = safe(s.headTitle, '학교장');
+    var ppos = safe(s.agPPos, ''), pname = safe(s.agPName, '○○○');
+    var preason = safe(s.agPReason, A.reason.label);
+    var pStart = s.agStart || '', pEnd = s.agEnd || '';
+    var agents = subAgents(s);
+    var m = [];
+    m.push({ t: 'title', text: '업무대행공무원 지정' });
+    m.push({ t: 'sub', text: org + ' · 내부결재' });
+    m.push({ t: 'p', text: '1. 관련' });
+    m.push({ t: 'p', text: '  가. ' + c.sub.agency.legalBasis });
+    m.push({ t: 'p', text: '  나. ' + org + '-○○(' + fmtK(s.noticeDate || '') + ')호' });
+    m.push({ t: 'p', text: '2. 우리 기관(학교) 소속 지방공무원의 ' + (s.agReason === 'parental' ? '휴직' : preason) + '에 따라 업무대행 공무원을 다음과 같이 지정하고자 합니다.' });
+    m.push({ t: 'h2', text: '□ 피대행자(휴직·결원자)' });
+    m.push({
+      t: 'table', head: ['직급', '성명', '사유', '휴직(결원)기간', '피대행기간', '대행업무'], widths: [15, 12, 18, 20, 20, 25],
+      rows: [[ppos, pname, preason, fmtK(pStart) + '\n~ ' + fmtK(pEnd), fmtK(pStart) + '\n~ ' + fmtK(pEnd), safe(s.agPDuty, '').replace(/\n/g, '\n')]]
+    });
+    m.push({ t: 'h2', text: '□ 대행자' });
+    m.push({
+      t: 'table', head: ['직급', '성명', '대행기간', '대행업무'], widths: [20, 16, 30, 34],
+      rows: agents.map(function (a) {
+        return [safe(a.pos, ''), safe(a.name, '○○○'), fmtK(a.start || pStart) + '\n~ ' + fmtK(a.end || pEnd), safe(a.duty, '')];
+      })
+    });
+    m.push({ t: 'p', text: '  끝.' });
+    m.push({ t: 'spacer' });
+    m.push({ t: 'right', text: org + ' ' + headTitle });
+    m.push({ t: 'small', text: '결재: 주무관 ○○○ · 팀장 ○○○ · 과장 ○○○ — 「' + c.sub.basis + '」 [예시문3] 기준. 대행 인원 ' + A.persons + '명, 1인당 예상 업무대행수당 ' + comma(A.perPerson) + '원' + (A.subHired ? ' (대체인력 채용 시 미지급)' : '') });
+    return m;
+  }
+
+  /* [예시문4] 업무대행공무원 지정 해제 */
+  function buildSubRelease(s) {
+    var c = substituteCalc(s);
+    var org = safe(s.org, '○○기관(학교)'), headTitle = safe(s.headTitle, '학교장');
+    var relLabel = subReleaseReasonLabel(s.agReleaseReason);
+    var relDate = s.agReleaseDate || '';
+    var agents = subAgents(s);
+    var m = [];
+    m.push({ t: 'title', text: '업무대행공무원 지정 해제' });
+    m.push({ t: 'sub', text: org + ' · 내부결재' });
+    m.push({ t: 'p', text: '1. 관련' });
+    m.push({ t: 'p', text: '  가. ' + c.sub.agency.legalBasis });
+    m.push({ t: 'p', text: '  나. ' + org + '-○○(' + fmtK(s.noticeDate || '') + ')호' });
+    m.push({ t: 'p', text: '2. 우리 기관(학교) 소속 지방공무원의 ' + relLabel + '에 따라 업무대행 공무원 지정을 다음과 같이 해제하고자 합니다.' });
+    m.push({ t: 'h2', text: '□ 피대행 해제' });
+    m.push({
+      t: 'table', head: ['직급', '성명', '해제사유', '해제일'], widths: [24, 24, 26, 26],
+      rows: [[safe(s.agPPos, ''), safe(s.agPName, '○○○'), relLabel, fmtK(relDate)]]
+    });
+    m.push({ t: 'h2', text: '□ 대행 해제' });
+    m.push({
+      t: 'table', head: ['직급', '성명', '해제사유', '해제일'], widths: [24, 24, 26, 26],
+      rows: agents.map(function (a) { return [safe(a.pos, ''), safe(a.name, '○○○'), '피대행자 ' + relLabel, fmtK(relDate)]; })
+    });
+    m.push({ t: 'p', text: '  끝.' });
+    m.push({ t: 'spacer' });
+    m.push({ t: 'right', text: org + ' ' + headTitle });
+    m.push({ t: 'small', text: '「' + c.sub.basis + '」 [예시문4] 기준 — 업무대행기간의 만료, 휴가·휴직자의 복귀(복직), 결원보충, 대체인력 채용 등으로 업무대행의 필요성이 없어진 경우 그 사유가 발생한 날부터 지정을 해제합니다.' });
+    return m;
+  }
+
+  /* [예시문5] 업무대행공무원 수당 지급 요청(학교·직속기관 분원/분관용) */
+  function buildSubPayReq(s) {
+    var c = substituteCalc(s);
+    var A = c.agency;
+    var org = safe(s.org, '○○기관(학교)'), headTitle = safe(s.headTitle, '학교장');
+    var edu = safe(s.eduOffice, '강원특별자치도○○교육지원청교육장(○○원장/○○관장)');
+    var agents = subAgents(s);
+    var reasonLabel = safe(s.agPReason, A.reason.label);
+    var period = fmtK(s.agStart || '') + ' ~ ' + fmtK(s.agEnd || '');
+    var m = [];
+    m.push({ t: 'title', text: '업무대행공무원 수당 지급 요청' });
+    m.push({ t: 'sub', text: org + ' → ' + edu });
+    m.push({ t: 'p', text: '1. 관련' });
+    m.push({ t: 'p', text: '  가. ' + c.sub.agency.legalBasis });
+    m.push({ t: 'p', text: '  나. ' + org + '-○○(' + fmtK(s.noticeDate || '') + ')호' });
+    m.push({ t: 'p', text: '2. 우리 기관(학교)의 업무대행공무원 지정자를 다음과 같이 제출하오니, 업무대행수당 지급에 참고해주시기 바랍니다.' });
+    m.push({ t: 'h2', text: '업무대행 공무원 현황' });
+    m.push({
+      t: 'table', head: ['소속', '피대행자\n직급', '피대행자\n성명', '대행자\n직급', '대행자\n성명', '지정사유', '지정기간'], widths: [14, 12, 12, 12, 12, 22, 16],
+      rows: agents.map(function (a) {
+        return [org, safe(s.agPPos, ''), safe(s.agPName, '○○○'), safe(a.pos, ''), safe(a.name, '○○○'),
+          '피대행자 ' + reasonLabel + ' (' + period + ')', fmtK(a.start || s.agStart) + ' ~ ' + fmtK(a.end || s.agEnd)];
+      })
+    });
+    m.push({ t: 'p', text: ' ※ 지정기간, 대행인원 등 변동사항 있을 경우 지정 현황 변경 공문 제출 예정.  끝.' });
+    if (A.subHired) m.push({ t: 'p', text: ' ※ 결원발생에 따라 대체인력을 채용한 경우 업무대행수당을 지급하지 않습니다.' });
+    else m.push({ t: 'p', text: ' ※ 업무대행수당: 월 ' + comma(A.monthly) + '원 ÷ ' + A.persons + '인 = 1인당 월 ' + comma(A.perPerson) + '원' });
+    m.push({ t: 'spacer' });
+    m.push({ t: 'center', text: org + ' ' + headTitle });
+    m.push({ t: 'small', text: '「' + c.sub.basis + '」 [예시문5] 기준 — 유치원·각급학교, 직속기관(분원/분관)은 업무대행지정(해제) 후 해당 교육지원청(본원/본관)으로 문서 발송.' });
+    return m;
+  }
+
+  /* [서식1~9, 9-1] */
+  function buildSubForm(kind, s) {
+    var c = substituteCalc(s);
+    var org = safe(s.org, '○○기관(학교)'), headTitle = safe(s.headTitle, '학교장');
+    var seriesShort = c.seriesShort;
+    var m = [];
+    var blankRow = function (n, cols) { var a = []; for (var i = 0; i < n; i++) { var r = []; for (var j = 0; j < cols; j++) r.push(''); a.push(r); } return a; };
+    var uname = function () { return safe(s.applicantName, ''); };
+
+    if (kind === 'form1') {
+      m.push({ t: 'title', text: '응 시 원 서' });
+      m.push({ t: 'sub', text: '직종: 지방공무원 대체인력(' + seriesShort + ')   /   접수 번호: ※작성대상 아님' });
+      m.push({ t: 'table', widths: [26, 74], rowLabel: true, rows: [
+        ['성명', '한글: ' + uname() + '\n\n한자: '],
+        ['생년월일', ''], ['성별', ''],
+        ['현주소', '<도로명주소>\n(우:        )   ※ 도로명 주소 기재'],
+        ['생활근거지', ''], ['병역사항', '필, 면제, 미필'], ['휴대전화', '(없는 경우 자택전화)'], ['복무기간', '(      년      월)'],
+        ['사진부착', '(6개월 이내 칼라 반명함판) 3.5㎝ × 4.5㎝']
+      ] });
+      m.push({ t: 'h2', text: '경력사항' });
+      m.push({ t: 'table', head: ['근무기간', '기관명(부서명)', '직위', '담당업무', '비고'], widths: [20, 24, 14, 26, 16], rows: blankRow(4, 5) });
+      m.push({ t: 'h2', text: '자격사항' });
+      m.push({ t: 'table', head: ['자격명(건축, 기계, 전기, 컴퓨터 분야)', '취득일자', '발급기관명'], widths: [46, 24, 30], rows: blankRow(3, 3) });
+      m.push({ t: 'table', head: ['자격명(기타 업무 관련 — 참고용, 증빙자료 미제출)', '취득일자', '발급기관명'], widths: [46, 24, 30], rows: blankRow(2, 3) });
+      m.push({ t: 'p', text: '위와 같이 ' + org + ' 지방공무원 대체인력 채용에 응시하고자 소정의 서류를 갖추어 지원하며, 응시원서에 기재한 내용에 대하여 「개인정보 보호법」 제15조에 따라 개인정보 수집·이용에 동의합니다.' });
+      m.push({ t: 'center', text: '20○○년     월     일' });
+      m.push({ t: 'center', text: '작성자:                    (서명)' });
+      m.push({ t: 'small', text: '「' + c.sub.basis + '」 [서식1] 응시원서' });
+      return m;
+    }
+    if (kind === 'form2') {
+      m.push({ t: 'title', text: '자 기 소 개 서' });
+      m.push({ t: 'p', text: '※ 특별한 양식이 없이 응시자가 자유롭게 기술(2매 이내)' });
+      m.push({ t: 'p', text: '  - 자기소개, 지원하게 된 동기 등을 자유롭게 기술' });
+      m.push({ t: 'p', text: '  - 글씨크기: 13, 줄간격: 160%, 글씨체: 휴먼명조, 글자색: 검정' });
+      m.push({ t: 'spacer' }); m.push({ t: 'spacer' }); m.push({ t: 'spacer' });
+      m.push({ t: 'center', text: '20○○년     월     일' });
+      m.push({ t: 'center', text: '작 성 자: ○○○ (서명 또는 인)' });
+      m.push({ t: 'small', text: '「' + c.sub.basis + '」 [서식2] 자기소개서' });
+      return m;
+    }
+    if (kind === 'form3') {
+      m.push({ t: 'title', text: '개인정보의 수집·이용 동의서' });
+      m.push({ t: 'p', text: '개인정보보호법 제15조 1항(개인정보의 수집·이용)에 의거하여 본인의 개인정보를 제공할 것을 동의합니다.' });
+      m.push({ t: 'p', text: '※ 첨부 자료: 개인정보 제공·이용 동의 안내' });
+      m.push({ t: 'spacer' });
+      m.push({ t: 'center', text: '동의자                    (인)' });
+      m.push({ t: 'h2', text: '[개인정보 제공·이용 동의 안내]' });
+      m.push({ t: 'p', text: org + ' 지방공무원 대체인력 채용업무 처리를 위해 제공되는 개인정보는 정보주체의 동의를 얻어 다음의 목적을 위해 이용됨을 알려드립니다.' });
+      m.push({ t: 'p', text: '1. 개인정보 수집 목적 및 수집 항목' });
+      m.push({ t: 'p', text: '  가. 수집목적: ' + org + ' 지방공무원 대체인력 채용업무 처리에 필요한 최소한의 정보를 수집합니다.' });
+      m.push({ t: 'p', text: '  나. 수집항목: 성명, 주소, 생년월일, 연락처, 응시에 필요한 자격 및 경력' });
+      m.push({ t: 'p', text: '2. 개인정보의 보유 및 이용 기간: 개인정보 활용 목적 달성 이후 공공기록물 관리에 관한 법률에 따라 보유 후 파기' });
+      m.push({ t: 'p', text: '3. 개인정보 제공·이용에 미동의 경우 자료 수집 불가' });
+      m.push({ t: 'p', text: '※ 수집된 개인정보는 ' + org + ' 지방공무원 대체인력 채용업무에 사용되며 이용 업무 이외의 다른 목적으로 사용하지 않습니다.' });
+      m.push({ t: 'small', text: '「' + c.sub.basis + '」 [서식3] 개인정보의 수집·이용 동의서' });
+      return m;
+    }
+    if (kind === 'form4') {
+      m.push({ t: 'sub', text: '■ 공직자의 이해충돌 방지제도 운영지침 [별지 제13호 서식]' });
+      m.push({ t: 'title', text: '가족 채용 제한 여부 확인서' });
+      m.push({ t: 'p', text: '• 해당하는 [  ]에 √ 표시를 합니다.' });
+      m.push({ t: 'table', widths: [24, 76], rowLabel: true, rows: [
+        ['채용기관 기관명', org], ['채용방법', '공개경쟁채용(서류전형·면접전형)'], ['채용직위(직급)', '지방공무원 대체인력(' + seriesShort + ')'], ['채용사유', ''],
+        ['채용대상자(확인인) 성명', uname()], ['주소', ''], ['연락처', ''], ['생년월일', ''], ['채용 예정일', fmtK(c.start)]
+      ] });
+      m.push({ t: 'h2', text: '가족 채용 제한 확인사항' });
+      m.push({ t: 'p', text: '① 가족채용' });
+      m.push({ t: 'p', text: ' 채용대상자의 가족 중 채용기관 소속 고위공직자 또는 채용업무를 담당하는 공직자가 있는가?   [  ] 예   [  ] 아니오' });
+      m.push({ t: 'p', text: ' 채용대상자의 가족 중 채용기관이 산하 공공기관인 경우 그 기관의 감독기관(자회사인 경우 모회사) 소속의 고위공직자가 있는가?   [  ] 예   [  ] 아니오' });
+      m.push({ t: 'p', text: '② 예외 해당 여부' });
+      m.push({ t: 'p', text: ' 1에서 "예"에 답변한 경우, 다른 법률에서 이 법의 적용을 받는 공공기관이 「공직자의 이해충돌 방지법」 제11조제1항 각 호의 어느 하나에 해당하는 공직자의 가족을 채용할 수 있도록 허용하고 있는 경우인가?   [  ] 예   [  ] 아니오' });
+      m.push({ t: 'p', text: '「공직자의 이해충돌 방지법」 제11조에 따른 가족 채용 제한에 대하여 위와 같이 확인합니다. 만약 위 사항이 사실과 다른 경우에는 어떠한 처벌이나 불이익도 감수할 것을 서약합니다.' });
+      m.push({ t: 'center', text: '년      월      일' });
+      m.push({ t: 'center', text: '채용대상자(확인인)                (서명 또는 인)' });
+      m.push({ t: 'h2', text: '유의사항' });
+      m.push({ t: 'p', text: '1. "가족채용"의 가족은 「민법」 제779조에 따라 다음의 호를 가족으로 한다.' });
+      m.push({ t: 'p', text: '  1. 배우자, 직계혈족 및 형제자매  2. 생계를 같이하는 직계혈족의 배우자, 배우자의 직계혈족 및 배우자의 형제자매' });
+      m.push({ t: 'small', text: '「' + c.sub.basis + '」 [서식4] 가족채용제한 여부 확인서' });
+      return m;
+    }
+    if (kind === 'form5') {
+      m.push({ t: 'title', text: '부패방지권익위법상 비위면직자등 취업제한 관련 체크리스트(확인서)' });
+      m.push({ t: 'p', text: '「부패방지 및 국민권익위원회의 설치와 운영에 관한 법률」상 비위면직자등은 공공기관에의 취업이 제한되어(제82조) 이를 위반하여 취업할 경우 형사처벌(제89조, 2년 이하의 징역 또는 2천만원 이하의 벌금) 및 해임요구(제83조)를 받게 되므로, 채용 지원시 본인이 대상자가 되는지 사전 확인이 필요합니다.' });
+      var qs = [
+        '1. 공직자로 재직한 경험이 있는지 (공직자: 부패방지권익위법 제2조 제3호)',
+        '2. ‘공직자로서 재직 중 직무와 관련된 부패행위’로 적발된 사실이 있는지 (다만, 적발 시기는 재직 중, 퇴직 후 불문)',
+        '3-1. 해당 부패행위로 당연퇴직, 파면 또는 해임된 사실이 있는지',
+        '3-2. 위 퇴직일(당연퇴직·파면·해임일)로부터 5년이 경과되지 않았는지 → 취업제한대상자 해당(제82조 제1항 제1호)',
+        '4-1. 해당 부패행위로 벌금 300만원 이상의 형 선고를 받은 사실이 있는지',
+        '4-2. 그 형의 집행이 종료된 날(또는 집행받지 않기로 확정된 날)부터 5년이 경과되지 않았는지(5년 내)',
+        '4-3. 권익위법(‘16.3.29. 제14145호로) 시행(’16.9.30.) 이후 퇴직자인지 여부 → 취업제한대상자 해당(제82조 제1항 제2호, 부칙 제2조)'
+      ];
+      m.push({ t: 'table', head: ['확인 문항', '해당', '비해당'], widths: [76, 12, 12], rows: qs.map(function (q) { return [q, '□', '□']; }) });
+      m.push({ t: 'table', widths: [76, 24], rowLabel: false, rows: [
+        ['1, 2, 3-1, 3-2 (모두 충족) ⇒ 취업제한대상자(제82조 제1항 제1호)', '해당 □'],
+        ['1, 2, 4-1, 4-2, 4-3 (모두 충족) ⇒ 취업제한대상자(제82조 제1항 제2호)', '해당 □']
+      ] });
+      m.push({ t: 'p', text: '※ 해당 기재사항은 비위면직자등 취업제한자료로만 활용됩니다.' });
+      m.push({ t: 'center', text: '20      년      월      일' });
+      m.push({ t: 'table', widths: [24, 76], rowLabel: true, rows: [['생년월일', '      .      .      .'], ['지원자', uname() + '                (서명)']] });
+      m.push({ t: 'small', text: '<해당되는 문항 □에 체크> — 「' + c.sub.basis + '」 [서식5]' });
+      return m;
+    }
+    if (kind === 'form6') {
+      m.push({ t: 'sub', text: '■ 아동·청소년의 성보호에 관한 법률 시행규칙 [별지 제10호의2서식] <개정 2022. 3. 14.>' });
+      m.push({ t: 'title', text: '성범죄 경력 및 아동학대관련범죄 전력 조회 동의서' });
+      m.push({ t: 'table', widths: [22, 78], rowLabel: true, rows: [['성명', uname() + ' (외국인의 경우 영문으로 작성)'], ['주민등록번호', '서식에 자필 기재 (외국인의 경우 외국인등록번호/국적)'], ['연락처', '(휴대전화 등)']] });
+      m.push({ t: 'p', text: '본인은 ' + org + '의 취업자등으로서 「아동·청소년의 성보호에 관한 법률」 제56조, 같은 법 시행령 제25조 및 같은 법 시행규칙 제8조제3항에 따른 성범죄 경력 조회와 「아동복지법」 제29조의3 및 같은 법 시행령 제26조의5에 따른 아동학대관련범죄 전력의 통합 조회에 동의합니다.' });
+      m.push({ t: 'center', text: '년      월      일' });
+      m.push({ t: 'center', text: '동의자                (서명 또는 인)' });
+      m.push({ t: 'center', text: '경찰서장 귀하' });
+      m.push({ t: 'h2', text: '유의사항' });
+      m.push({ t: 'p', text: '1. 개인정보 수집항목: 성명, 주민등록번호(외국인의 경우 외국인등록번호 및 국적)' });
+      m.push({ t: 'p', text: '2. 개인정보 제공 거부에 따른 제한사항: 귀하는 개인정보 제공 동의를 거부할 권리가 있으나, 동의 거부 시에는 취업에 제한을 받을 수 있습니다.' });
+      m.push({ t: 'p', text: '3. 개인정보의 수집·이용 목적: 수집된 개인정보는 성범죄 경력 조회, 아동학대관련범죄 전력 조회 등을 위하여 사용됩니다.' });
+      m.push({ t: 'p', text: '4. 동의자가 2인 이상일 경우에는 뒤쪽에 일괄하여 작성할 수 있습니다.' });
+      m.push({ t: 'small', text: '「아동·청소년의 성보호에 관한 법률」 제56조, 「아동복지법」 제29조의3 해당기관에 한함 — 「' + c.sub.basis + '」 [서식6]' });
+      return m;
+    }
+    if (kind === 'form7') {
+      m.push({ t: 'sub', text: '■ 장애인복지법 시행규칙 [별지 제24호의3서식] <개정 2025. 7. 1.>' });
+      m.push({ t: 'title', text: '장애인학대관련범죄등 경력 조회 동의서' });
+      m.push({ t: 'table', widths: [22, 78], rowLabel: true, rows: [['성명', uname() + ' (외국인의 경우 영문명)'], ['주민등록번호', '서식에 자필 기재 (외국인의 경우 외국인등록번호/국적)'], ['연락처', '(휴대전화 등)']] });
+      m.push({ t: 'p', text: '본인은 「장애인복지법」 제59조의3제4항 본문, 제5항 본문 및 같은 법 시행령 제36조의2제1항에 따른 장애인학대관련범죄 및 성범죄에 대한 경력 조회에 동의합니다.' });
+      m.push({ t: 'center', text: '년      월      일' });
+      m.push({ t: 'center', text: '동의자                (서명 또는 날인)' });
+      m.push({ t: 'center', text: '경찰서장 귀하' });
+      m.push({ t: 'h2', text: '유의사항' });
+      m.push({ t: 'p', text: '1. 개인정보 수집항목: 성명, 주민등록번호(외국인의 경우 외국인등록번호 및 국적, 외국인등록번호가 없는 경우 생년월일 및 여권번호)' });
+      m.push({ t: 'p', text: '2. 개인정보 제공 동의를 거부하는 경우에는 「장애인복지법」 제59조의3제4항 단서, 제5항 단서 및 같은 법 시행령 제36조의2제2항에 따라 「장애인복지법 시행규칙」 별지 제24호의6서식의 ‘장애인학대관련범죄등 경력 조회 회신서(본인)’를 직접 제출해야 합니다.' });
+      m.push({ t: 'p', text: '3. 개인정보의 수집·이용 목적: 수집된 개인정보는 장애인학대관련범죄 경력 조회 요청, 성범죄 경력 조회 요청을 위하여 사용됩니다.' });
+      m.push({ t: 'p', text: '4. 동의자가 2명 이상일 경우에는 뒤쪽에 일괄하여 작성할 수 있습니다.' });
+      m.push({ t: 'small', text: '「장애인복지법」 제59조의3 해당기관(특수학교(급)·특수교육지원센터)에 한함 — 「' + c.sub.basis + '」 [서식7]' });
+      return m;
+    }
+    if (kind === 'form8') {
+      m.push({ t: 'title', text: '보안 서약서' });
+      m.push({ t: 'p', text: '본인은        년      월      일부터 ' + org + ' 지방공무원대체인력으로 근무함에 있어 다음 사항을 준수할 것을 서약합니다.' });
+      m.push({ t: 'p', text: '1. 본인은 재직 중 직무상 알게 된 모든 기밀사항 및 행정정보(개인정보, 민원정보, 내부결재 문서 등)를 타인에게 누설하거나 부당한 목적으로 사용하지 않겠습니다.' });
+      m.push({ t: 'p', text: '2. 직무 수행상 알게 된 비밀은 계약기간 중은 물론, 계약만료 후에도 일체 누설하지 않겠습니다.' });
+      m.push({ t: 'p', text: '3. 「공공기록물 관리에 관한 법률」 및 「개인정보 보호법」 등 관련 법규를 성실히 준수하며, 무단으로 문서를 복사·촬영·유출하거나 반출하지 않겠습니다.' });
+      m.push({ t: 'p', text: '4. 기관(학교) 내 정보시스템 접근 시 부여된 권한 범위 내에서만 사용하며, 타인의 계정을 도용하거나 무단으로 정보를 조회하지 않겠습니다.' });
+      m.push({ t: 'p', text: '5. 만약 위 사항을 위반하여 기관(학교)에 손해를 끼치거나 기밀을 유출한 경우, 관련 법령(형법, 개인정보보호법 등)에 따라 민·형사상의 법적 책임과 징계조치(계약해지 등)를 감수할 것을 서약합니다.' });
+      m.push({ t: 'center', text: '20○○년     월     일' });
+      m.push({ t: 'center', text: '서약자 :                    (서명 또는 인)' });
+      m.push({ t: 'center', text: org + ' ' + headTitle + '  귀하' });
+      m.push({ t: 'small', text: '「' + c.sub.basis + '」 [서식8] 보안서약서' });
+      return m;
+    }
+    if (kind === 'form9') {
+      m.push({ t: 'sub', text: '■ 채용절차의 공정화에 관한 법률 시행규칙 [별지 제3호서식]' });
+      m.push({ t: 'title', text: '채용서류 반환청구서' });
+      m.push({ t: 'table', widths: [24, 76], rowLabel: true, rows: [['접수번호', ''], ['접수일자', '']] });
+      m.push({ t: 'table', widths: [24, 76], rowLabel: true, rows: [['청구인 성명', uname()], ['수험번호', ''], ['주소', ''], ['반환장소', '(주소와 다른 경우 기재)'], ['반환청구서류', '']] });
+      m.push({ t: 'p', text: '「채용절차의 공정화에 관한 법률」 제11조 및 같은 법 시행령 제2조 및 제4조에 따라 위와 같이 채용서류의 반환을 청구합니다.' });
+      m.push({ t: 'center', text: '년      월      일' });
+      m.push({ t: 'center', text: '청구인                (서명 또는 인)' });
+      m.push({ t: 'center', text: org + ' ' + headTitle + '  귀하' });
+      m.push({ t: 'h2', text: '공지사항' });
+      m.push({ t: 'p', text: '1. 「채용절차의 공정화에 관한 법률 시행령」 제2조제1항에 따라 신청인이 채용서류의 반환을 요청하면 해당 사업장은 14일 이내에 반환요구서류를 발송하도록 하고 있습니다.' });
+      m.push({ t: 'p', text: '2. 「채용절차의 공정화에 관한 법률 시행령」 제2조제2항에 따라 반환요구서류는 특수취급우편물을 통해서 전달받거나, 사업장으로부터 직접 전달받을 수 있습니다.' });
+      m.push({ t: 'p', text: '3. 「채용절차의 공정화에 관한 법률」 제11조제5항 및 같은 법 시행령 제5조제2항에 따라 채용서류의 반환에 드는 비용을 청구인이 부담할 수 있습니다.' });
+      m.push({ t: 'small', text: '「' + c.sub.basis + '」 [서식9] 채용서류 반환청구서' });
+      return m;
+    }
+    if (kind === 'form9_1') {
+      var addr = safe(s.orgAddr, '강원특별자치도 ○○시 ○○로 000');
+      var phone = safe(s.orgPhone, '033-000-0000');
+      m.push({ t: 'title', text: '채용서류 반환 안내' });
+      m.push({ t: 'p', text: '□ 「채용절차의 공정화에 관한 법률」 제11조(채용서류의 반환)에 따라 구직자의 채용 여부가 확정된 이후 구직자(채용대상자는 제외)의 요청이 있을 경우 제출한 채용서류는 반환받을 수 있습니다.(반환소요 비용은 기관 부담)' });
+      m.push({ t: 'p', text: '□ ' + org + ' 채용 선발에 지원한 응시자는 채용여부가 확정된 날 이후 14일부터 21일 이내에 제출한 채용서류의 반환을 청구할 수 있습니다. 단, 천재지변이나 그 밖의 우리 기관(학교)의 귀책사유 없이 채용서류가 멸실된 경우에는 반환한 것으로 봅니다.' });
+      m.push({ t: 'p', text: '□ 채용서류 반환 청구는 구직자가 채용서류 반환청구서를 작성하여 팩스, 우편 등으로 제출하면, 제출이 확인된 날로부터 14일 이내에 직접 전달하거나 지정된 주소지로 등기우편을 통하여 발송해 드립니다.' });
+      m.push({ t: 'p', text: '  <발송주소>' });
+      m.push({ t: 'p', text: '  (우 00000) ' + addr });
+      m.push({ t: 'p', text: '  ' + org + ' 담당자 앞' });
+      m.push({ t: 'p', text: '  담당자 연락처: ' + phone + '   팩스: ' + safe(s.fax, '033-000-0000') + ' [*팩스 발송 후 전화연락]' });
+      m.push({ t: 'p', text: '□ ' + org + '은 구직자의 반환 청구에 대비하여 채용서류 접수 후 채용관련 서류를 보관하게 되며, 이후 반환의 청구기간이 지난 경우 및 채용서류를 반환하지 아니한 경우에는 「개인정보 보호법」 제21조(개인정보의 파기)에 따라 서류 일체를 파기할 예정입니다.' });
+      m.push({ t: 'p', text: '  ※ 단, 공공기록물법에 따라 공공기록물로 등록·관리하는 경우 보관 가능' });
+      m.push({ t: 'small', text: '「' + c.sub.basis + '」 [서식9-1] 채용서류 반환 안내' });
+      return m;
+    }
+    return [{ t: 'p', text: '서식을 선택하세요.' }];
+  }
+
   /* ============================ 공개 API ============================ */
   window.GWDoc = {
     escHtml: escHtml, escXml: escXml,
@@ -2034,6 +2827,8 @@
     buildDisqualConfirm: buildDisqualConfirm, buildExclusionCheck: buildExclusionCheck,
     neulbomCalc: neulbomCalc, buildNeulbomContract: buildNeulbomContract, buildNeulbomPledge: buildNeulbomPledge, buildNeulbomPay: buildNeulbomPay,
     buildNeulbomNotice: buildNeulbomNotice, buildNeulbomEval: buildNeulbomEval,
-    fairStaffCalc: fairStaffCalc, buildFairGuide: buildFairGuide, workDayCount: workDayCount
+    fairStaffCalc: fairStaffCalc, buildFairGuide: buildFairGuide, workDayCount: workDayCount,
+    substituteCalc: substituteCalc, buildSubNotice: buildSubNotice, buildSubContract: buildSubContract,
+    buildSubAppoint: buildSubAppoint, buildSubRelease: buildSubRelease, buildSubPayReq: buildSubPayReq, buildSubForm: buildSubForm
   };
 })();

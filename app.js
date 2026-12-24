@@ -81,7 +81,7 @@
   /* =====================================================================
      상태
      ===================================================================== */
-  var S = { tab: 'teacher', tSub: 'basic', sSub: 'org', teacher: null, staff: null, neulbom: null };
+  var S = { tab: 'teacher', tSub: 'basic', sSub: 'org', teacher: null, staff: null, neulbom: null, substitute: null };
   var lastTeacherModels = { contract: [], payslip: [] };
   var lastStaffModels = { plan: [], notice: [], draft: '', contract: [], pledge: [], disq: [], exclusion: [], fair: [] };
 
@@ -158,10 +158,10 @@
      (근로자·강사 성명·생년월일·주소·연락처 등 개인정보는 저장하지 않는다)
      ===================================================================== */
   var SCHOOL_INPUT_SELECTORS = {
-    schoolName: ['#tab-teacher [data-tf="schoolName"]', '#tab-staff [data-sf="org"]', '#tab-neulbom [data-nbf="org"]'],
-    schoolAddress: ['#tab-teacher [data-tf="schoolAddress"]', '#tab-staff [data-sf="orgAddr"]', '#tab-staff [data-scf="orgAddr"]', '#tab-neulbom [data-nbf="orgAddr"]'],
-    schoolPhone: ['#tab-teacher [data-tf="schoolPhone"]', '#tab-staff [data-sf="phone"]', '#tab-staff [data-scf="orgPhone"]', '#tab-neulbom [data-nbf="orgPhone"]'],
-    headTitle: ['#tab-teacher [data-tf="headTitle"]', '#tab-staff [data-sf="headTitle"]', '#tab-neulbom [data-nbf="headTitle"]']
+    schoolName: ['#tab-teacher [data-tf="schoolName"]', '#tab-staff [data-sf="org"]', '#tab-neulbom [data-nbf="org"]', '#tab-substitute [data-subf="org"]'],
+    schoolAddress: ['#tab-teacher [data-tf="schoolAddress"]', '#tab-staff [data-sf="orgAddr"]', '#tab-staff [data-scf="orgAddr"]', '#tab-neulbom [data-nbf="orgAddr"]', '#tab-substitute [data-subf="orgAddr"]'],
+    schoolPhone: ['#tab-teacher [data-tf="schoolPhone"]', '#tab-staff [data-sf="phone"]', '#tab-staff [data-scf="orgPhone"]', '#tab-neulbom [data-nbf="orgPhone"]', '#tab-substitute [data-subf="orgPhone"]'],
+    headTitle: ['#tab-teacher [data-tf="headTitle"]', '#tab-staff [data-sf="headTitle"]', '#tab-neulbom [data-nbf="headTitle"]', '#tab-substitute [data-subf="headTitle"]']
   };
   var schoolRefreshTimer = null;
 
@@ -185,7 +185,7 @@
   /* 메모리 상태(세 탭)에 공통 학교정보를 반영 */
   function applySchoolInfo(info) {
     if (!info) return;
-    var T = S.teacher, s = S.staff, n = S.neulbom, sc = s && s.sc;
+    var T = S.teacher, s = S.staff, n = S.neulbom, u = S.substitute, sc = s && s.sc;
     if (info.schoolName != null) {
       var newOrg = String(info.schoolName);
       if (s) {
@@ -196,6 +196,7 @@
       }
       if (T) T.schoolName = newOrg;
       if (n) n.org = newOrg;
+      if (u) u.org = newOrg;
     }
     if (info.schoolAddress != null) {
       var addr = String(info.schoolAddress);
@@ -203,6 +204,7 @@
       if (s) s.orgAddr = addr;
       if (sc) sc.orgAddr = addr;
       if (n) n.orgAddr = addr;
+      if (u) u.orgAddr = addr;
     }
     if (info.schoolPhone != null) {
       var tel = String(info.schoolPhone);
@@ -210,12 +212,14 @@
       if (s) s.phone = tel;
       if (sc) sc.orgPhone = tel;
       if (n) n.orgPhone = tel;
+      if (u) u.orgPhone = tel;
     }
     if (info.headTitle != null) {
       var ht = String(info.headTitle);
       if (T) T.headTitle = ht;
       if (s) s.headTitle = ht;
       if (n) n.headTitle = ht;
+      if (u) u.headTitle = ht;
     }
   }
 
@@ -240,6 +244,7 @@
     if (S.teacher && S.teacher.rows !== null && el('t-doc-preview')) renderTeacherPreview();
     if (S.staff && el('s-doc-preview')) refreshStaff({});
     if (S.neulbom && el('nb-doc-preview')) renderNeulbomSummary();
+    if (S.substitute && el('sub-doc-preview')) renderSubstitute();
   }
   function scheduleSchoolViews() {
     if (schoolRefreshTimer) clearTimeout(schoolRefreshTimer);
@@ -3053,7 +3058,7 @@
     return '' +
       '<div class="card" id="s-fair-card">' +
       '  <h2><span class="step-no">7</span>공정수당 · 적정임금 점검 <small class="muted">(2026. 12. 지급 요령)</small></h2>' +
-      '  <p class="hint">근거: 「교육공무직 공정수당 및 적정임금 등 지급 요령」(강원특별자치도교육청, 2026. 12., 행정국 학교지원과) · 「공공부문 비정규직 처우개선 가이드라인」. 위 <b>2·6단계</b> 입력값(근로계약 형태·기간·1주 소정근로시간·기본급·수당)으로 자동 판정합니다.</p>' +
+      '  <p class="hint">근거: 「교육공무직 공정수당 및 적정임금 등 세부 지급 요령」(강원특별자치도교육청 학교지원과-14484, 2026. 12. 16.) · 「공공부문 비정규직 처우개선 가이드라인」. 위 <b>2·6단계</b> 입력값(근로계약 형태·기간·1주 소정근로시간·기본급·수당)으로 자동 판정합니다. 일반직 지방공무원 대체인력은 <b>탭 4</b>에서 「일반직 지방공무원 대체인력 채용 및 인건비 지원 기준」(2026. 12., 2027. 1. 1. 시행)에 따라 계산합니다.</p>' +
       '  <div id="s-fair-result"></div>' +
       '  <details class="salary-details"><summary>📋 2027년 공정수당 지급표 · 적정임금 직종별 보전액 · 초단시간 주휴/연차수당 기준 보기</summary><div id="s-fair-ref"></div></details>' +
       '</div>';
@@ -3132,6 +3137,716 @@
   }
 
   /* =====================================================================
+     탭4 — 일반직 지방공무원 대체인력 (2026. 12. 배포 · 2027. 1. 1. 시행)
+     · 학교 공통정보(org/orgAddr/orgPhone/headTitle)만 localStorage(gwhub.school.v1)에 저장
+     · 그 밖의 입력(응시자·대행자 성명 등)은 localStorage에 저장하지 않는다.
+     ===================================================================== */
+  var SUB_TO_SCHOOL = { org: 'schoolName', orgAddr: 'schoolAddress', orgPhone: 'schoolPhone', headTitle: 'headTitle' };
+  var lastSubCalc = null;
+  var lastSubModels = {};
+
+  function defaultSubstitute() {
+    var today = TODAY;
+    var formSel = {};
+    D.SUBSTITUTE.forms.forEach(function (f) { formSel[f.key] = true; });
+    return {
+      org: '만천초등학교', headTitle: '학교장', orgAddr: '', orgPhone: '',
+      noticeNo: '2027-01', noticeDate: today, noticeStart: today, noticeEnd: '',
+      applyStart: today, applyEnd: U.addDays(today, 6), docPass: U.addDays(today, 8),
+      interviewDate: U.addDays(today, 10), finalPass: U.addDays(today, 12), extraDocs: U.addDays(today, 13),
+      contractDate: '2027-01-01', signDate: today,
+      reception: '', email: '', fax: '', eduOffice: '',
+      jobSeries: '교육행정', seriesCustom: '', count: 1, dept: '', workplace: '', pref: '',
+      start: '2027-01-01', end: '2027-06-30',
+      workStart: '08:30', workEnd: '17:30', breakStart: '12:00', breakEnd: '13:00',
+      workDays: '월요일 ~ 금요일', weeklyHoliday: '일요일',
+      docPassRatio: 3,
+      reason: '휴직', timeExempt: 'none', exemptAllocated: false,
+      gapStart: '', gapEnd: '', gapDays: '', prevServiceMonths: '',
+      exceptReturn: false, exceptSenior: false, applicantAge: '',
+      qualScore: 23, careerMonths: '', interview: { job: 8, person: 8, growth: 8, speak: 8, etc: 8 },
+      payMode: 'auto', dailyWage: '', dailyDays: '', dailyWeeks: '', dailyWeekly: true, dailyDriver: false,
+      basePay: D.SUBSTITUTE.pay.base2Default, serviceYears: '',
+      famSpouse: false, famDep: '', famChild1: false, famChild2: false, famChild3: '',
+      holidayCount: 'auto', otHours: '', nightHours: '', holHours: '', holOtHours: '', unusedLeaveDays: '',
+      agPersons: 1, agReason: 'parental', agStart: '2027-01-01', agEnd: '2027-05-31', agSubHired: false,
+      agPPos: '교육행정8급', agPName: '', agPReason: '', agPDuty: '',
+      agents: [{ pos: '교육행정7급', name: '', start: '', end: '', duty: '' }],
+      agReleaseReason: 'return', agReleaseDate: '2027-06-01',
+      applicantName: '',
+      docView: 'notice', formSel: formSel, duties: '', seriesCustom: ''
+    };
+  }
+
+  function subOpts(list, cur) {
+    return list.map(function (o) {
+      return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+    }).join('');
+  }
+  function subF(label, key, opt) {
+    opt = opt || {};
+    var s = S.substitute;
+    var v = getPath(s, key); if (v == null) v = '';
+    var cls = 'field ' + (opt.opt ? 'opt' : 'req') + (opt.span ? ' span-' + opt.span : '');
+    var extra = opt.attrs || '';
+    if (opt.select) {
+      return '<label class="' + cls + '"><span>' + label + '</span><select data-subf="' + key + '"' + extra + '>' + subOpts(opt.select, v) + '</select></label>';
+    }
+    if (opt.type === 'textarea') {
+      return '<label class="' + cls + '"><span>' + label + '</span><textarea rows="' + (opt.rows || 2) + '" data-subf="' + key + '"' + extra + ' placeholder="' + esc(opt.ph || '') + '">' + esc(v) + '</textarea></label>';
+    }
+    return '<label class="' + cls + '"><span>' + label + (opt.ls ? ' <small class="ls-badge">브라우저에 자동 저장됨</small>' : '') + '</span>' +
+      '<input type="' + (opt.type || 'text') + '" data-subf="' + key + '" value="' + esc(v) + '"' +
+      (opt.ph ? ' placeholder="' + esc(opt.ph) + '"' : '') + extra + '></label>';
+  }
+  function subCheck(label, key, small) {
+    var v = getPath(S.substitute, key);
+    return '<label class="check-line-block"><input type="checkbox" data-subf="' + key + '"' + (v ? ' checked' : '') + '>' +
+      '<span><b>' + label + '</b>' + (small ? '<small>' + small + '</small>' : '') + '</span></label>';
+  }
+
+  function substituteShellHtml() {
+    var s = S.substitute, SUB = D.SUBSTITUTE, P = SUB.pay;
+    var seriesOpts = SUB.jobSeries.map(function (x) { return [x.key, x.label]; });
+    var ivFields = SUB.interviewItems.map(function (it) {
+      return subF(esc(it.label) + ' <small class="muted">(0~' + it.max + '점)</small>', 'interview.' + it.id, { type: 'number', attrs: ' min="0" max="' + it.max + '" step="0.5"', opt: true });
+    }).join('');
+    var docSeg = [
+      ['notice', '예시문1 공고문'], ['contract', '예시문2 근로계약서'], ['appoint', '예시문3 업무대행 지정'],
+      ['release', '예시문4 지정 해제'], ['payreq', '예시문5 수당 지급 요청']
+    ].map(function (x) {
+      return '<button type="button" class="seg-btn' + (s.docView === x[0] ? ' active' : '') + '" data-sub-doc-view="' + x[0] + '">' + x[1] + '</button>';
+    }).join('');
+    var formSeg = SUB.forms.map(function (f) {
+      return '<button type="button" class="seg-btn' + (s.docView === f.key ? ' active' : '') + '" data-sub-doc-view="' + f.key + '">' + esc(f.label) + '</button>';
+    }).join('');
+    var batchForms = SUB.forms.map(function (f) {
+      var on = !!(s.formSel && s.formSel[f.key]);
+      return '<label class="check-line-block"><input type="checkbox" data-sub-form="' + f.key + '"' + (on ? ' checked' : '') + '><span><b>' + esc(f.label) + '</b></span></label>';
+    }).join('');
+    var agReasonOpts = SUB.agency.reasons.map(function (r) { return [r.key, r.label + ' — ' + r.period]; });
+
+    return `
+      <div class="card">
+        <div class="card-head"><h2><span class="step-no">1</span>기관 · 채용 기본정보</h2>
+          <div class="legend"><span class="pill req-pill">노란 칸 = 꼭</span><span class="pill opt-pill">연두 칸 = 알면 넣어요</span></div></div>
+        <p class="hint">근거: <b>「${esc(SUB.basis)}」</b>(2027. 1. 1. 이후 공고 및 근로계약 시 적용 · 이전 계약도 인건비는 본 기준 적용 · ${esc(SUB.replaces)} 대체). 입력한 내용은 서버로 전송되지 않고 <b>이 브라우저 안에서만</b> 문서로 만들어집니다. <b>학교명·학교 주소·학교 전화·기관장 직위</b>만 이 브라우저(localStorage)에 자동 저장되어 탭 1·2·3·4에 함께 쓰이며, 응시자·대행자 성명 등 나머지는 저장하지 않습니다.</p>
+        <div class="form-grid cols-4">
+          ${subF('학교명(기관명)', 'org', { span: 2, ls: true, ph: '예: 만천초등학교' })}
+          ${subF('기관장 직위', 'headTitle', { ls: true, ph: '예: 학교장' })}
+          ${subF('공고번호 (제·호 빼고)', 'noticeNo', { ph: '예: 2027-01' })}
+          ${subF('학교 주소', 'orgAddr', { span: 2, ls: true, opt: true, ph: '예: 강원특별자치도 춘천시 동면 …' })}
+          ${subF('학교 전화', 'orgPhone', { ls: true, opt: true, ph: '예: 033-000-0000' })}
+          ${subF('채용담당자 전자우편', 'email', { opt: true, ph: '예: school@example.go.kr' })}
+          ${subF('공고일', 'noticeDate', { type: 'date' })}
+          ${subF('공고 시작일', 'noticeStart', { type: 'date' })}
+          ${subF('공고 마감일', 'noticeEnd', { type: 'date', opt: true })}
+          ${subF('원서접수 시작일', 'applyStart', { type: 'date' })}
+          ${subF('원서접수 마감일', 'applyEnd', { type: 'date' })}
+          ${subF('서류심사 발표일', 'docPass', { type: 'date' })}
+          ${subF('면접심사일', 'interviewDate', { type: 'date' })}
+          ${subF('최종합격자 발표일', 'finalPass', { type: 'date' })}
+          ${subF('추가 서류 제출일', 'extraDocs', { type: 'date', opt: true })}
+          ${subF('근로계약 체결일', 'contractDate', { type: 'date' })}
+          ${subF('계약서 작성일자', 'signDate', { type: 'date' })}
+          ${subF('접수처', 'reception', { opt: true, ph: '예: 만천초등학교 행정실' })}
+          ${subF('수신처(교육지원청 — 예시문5)', 'eduOffice', { opt: true, span: 2, ph: '예: 강원특별자치도춘천교육지원청교육장' })}
+          ${subF('팩스(서식9-1 반환 안내)', 'fax', { opt: true, ph: '예: 033-000-0000' })}
+          ${subF('채용직렬', 'jobSeries', { select: seriesOpts })}
+          ${subF('직렬 직접 입력(기타)', 'seriesCustom', { opt: true, ph: '예: 보건' })}
+          ${subF('채용인원 (명)', 'count', { type: 'number', attrs: ' min="1" step="1"' })}
+          ${subF('1차 서류심사 합격 배수', 'docPassRatio', { type: 'number', attrs: ' min="1" step="1"', opt: true })}
+          ${subF('근무부서', 'dept', { opt: true, ph: '예: 행정실' })}
+          ${subF('근무장소', 'workplace', { opt: true, span: 2, ph: '예: 만천초등학교 행정실' })}
+          ${subF('우대조건', 'pref', { opt: true, ph: '예: 자격증 소지자, 기관(학교) 근무 경력자' })}
+          ${subF('계약 시작일', 'start', { type: 'date' })}
+          ${subF('계약 종료일', 'end', { type: 'date' })}
+          ${subF('근무 시작 시각', 'workStart', { type: 'time' })}
+          ${subF('근무 종료 시각', 'workEnd', { type: 'time' })}
+          ${subF('휴게 시작', 'breakStart', { type: 'time' })}
+          ${subF('휴게 종료', 'breakEnd', { type: 'time' })}
+          ${subF('근무일', 'workDays', { ph: '예: 월요일 ~ 금요일' })}
+          ${subF('주휴일', 'weeklyHoliday', { ph: '예: 일요일' })}
+          ${subF('담당업무 (한 줄에 하나씩 — 공고문에 ◦ 로 표시)', 'duties', { type: 'textarea', span: 4, rows: 3, ph: '예: 보안, 재난, 안전\n기록물, 정보공시, 민원' })}
+        </div>
+        <div id="sub-period-note"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><span class="step-no">2</span>지원 대상 · 채용 기준 자동 검증</h2><span class="count-badge" id="sub-valid-badge"></span></div>
+        <p class="hint">「${esc(SUB.basis)}」 Ⅰ·Ⅱ 기준 — 결원 사유·기간, 계약기간, 계속근로기간을 입력하면 <b>지원 대상 여부·공개채용 의무·2년 초과 제한</b>을 자동으로 검증합니다.</p>
+        <div class="form-grid cols-4">
+          ${subF('결원 사유', 'reason', { select: [['정원미배치', '정원 대비 미배치'], ['휴직', '휴직'], ['휴가', '휴가'], ['교육훈련', '교육훈련'], ['출장', '출장'], ['징계', '징계'], ['직위해제', '직위해제'], ['근무시간면제', '근무시간 면제제도 적용 공무원']] })}
+          ${subF('근무시간 면제제도 구분', 'timeExempt', { select: [['none', '해당 없음'], ['full', '전부면제'], ['partial', '일부면제(연 1,000시간 이상)']], opt: true })}
+          ${subF('결원 시작일', 'gapStart', { type: 'date', opt: true })}
+          ${subF('결원 종료일', 'gapEnd', { type: 'date', opt: true })}
+          ${subF('결원 일수 (비우면 시작·종료일로 자동)', 'gapDays', { type: 'number', attrs: ' min="0" step="1"', opt: true })}
+          ${subF('기존 계속근로(개월, 같은 기관)', 'prevServiceMonths', { type: 'number', attrs: ' min="0" step="1"', opt: true })}
+          ${subF('응시자 만 나이 (연령 확인)', 'applicantAge', { type: 'number', attrs: ' min="0" step="1"', opt: true })}
+        </div>
+        <div class="check-grid">
+          ${subCheck('근무시간 면제제도에 따라 정원이 배정된 기관(학교)', 'exemptAllocated', '근무시간 면제제도에 따라 정원이 배정된 기관(학교)은 지원 대상에서 제외됩니다.')}
+          ${subCheck('예외 — 휴직·파견 등으로 결원이 발생하여 해당 근로자 복귀 시까지 대행 (「기간제법」 제4조제1항제2호)', 'exceptReturn', '계속근로기간 2년 초과 제한의 예외.')}
+          ${subCheck('예외 — 만 55세 이상 고령자와 근로계약 체결 (「기간제법」 제4조제1항제4호)', 'exceptSenior', '계속근로기간 2년 초과 제한의 예외.')}
+        </div>
+        <div id="sub-validation-wrap"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><span class="step-no">3</span>전형 배점 계산기 · 검증</h2><span class="count-badge" id="sub-score-badge"></span></div>
+        <p class="hint">서류전형(1차) <b>50점</b>(자격 25 + 경력 25) + 면접전형(2차) <b>50점</b> = 100점. 면접은 <b>만점의 50% 미만(25점 미만) 과락</b>, 기본 배점 기준 ±5점 범위에서 조정 가능, <b>1차와 2차 점수차 10점 범위 초과 불가</b>.</p>
+        <div class="form-grid cols-4">
+          ${subF('자격 점수 (0~25, 25~21 최우수 · 20~16 우수 · 15~11 보통 · 10~0 미흡)', 'qualScore', { type: 'number', attrs: ' min="0" max="25" step="1"' })}
+          ${subF('경력 인정 월수 (개월 → 급간 자동 배점)', 'careerMonths', { type: 'number', attrs: ' min="0" step="1"', ph: '예: 18' })}
+          ${ivFields}
+        </div>
+        <div id="sub-score-result"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><span class="step-no">4</span>임금 · 수당 · 퇴직금 계산기 <small class="muted">(2026. 12. 기준 · 공정수당·적정임금 반영)</small></h2><span class="count-badge" id="sub-pay-mode-badge"></span></div>
+        <p class="hint">계약기간 <b>1개월 미만</b>은 일용직 인건비 단가(일급제), <b>1개월 이상</b>은 교육공무직원 기본급 <b>2유형</b>(월급제)입니다. ${esc(SUB.fairRuleShort)} 적용 · 2027년 적정임금(최저임금 10,700원의 118%, 시급 12,626원 · 전일제 월 2,638,830원).</p>
+        <div class="form-grid cols-4">
+          ${subF('보수 방식', 'payMode', { select: [['auto', '자동 (계약기간 기준)'], ['monthly', '월급제 (1개월 이상)'], ['daily', '일급제 (1개월 미만)']] })}
+        </div>
+        <div id="sub-monthly-box">
+          <h3>월급제 — 1개월 이상</h3>
+          <div class="form-grid cols-4">
+            ${subF('기본급 2유형 (원)', 'basePay', { type: 'number', attrs: ' min="0" step="1000"' })}
+            ${subF('지방공무원 대체인력 경력 (년)', 'serviceYears', { type: 'number', attrs: ' min="0" max="30" step="1"', opt: true })}
+            ${subF('명절휴가비 지급 횟수', 'holidayCount', { select: [['auto', '자동 (계약기간 기준)'], ['2', '2회 (설·추석 모두 재직)'], ['1', '1회'], ['0', '0회']] })}
+          </div>
+          <div class="form-grid cols-4">
+            ${subF('부양가족(자녀 외) 수 (1인당 20,000원)', 'famDep', { type: 'number', attrs: ' min="0" step="1"', opt: true })}
+            ${subF('자녀 — 첫째 (50,000원)', 'famChild1', { select: [['false', '해당 없음'], ['true', '해당']], opt: true })}
+            ${subF('자녀 — 둘째 (80,000원)', 'famChild2', { select: [['false', '해당 없음'], ['true', '해당']], opt: true })}
+            ${subF('자녀 — 셋째 이상 인원 (1인당 120,000원)', 'famChild3', { type: 'number', attrs: ' min="0" step="1"', opt: true })}
+          </div>
+          <div class="check-grid">
+            ${subCheck('배우자 있음 (가족수당 월 40,000원)', 'famSpouse')}
+          </div>
+          <h3>연장 · 야간 · 휴일 · 연차미사용 (선택 입력)</h3>
+          <div class="form-grid cols-4">
+            ${subF('연장근로 (시간)', 'otHours', { type: 'number', attrs: ' min="0" step="0.5"', opt: true })}
+            ${subF('야간근로 (시간)', 'nightHours', { type: 'number', attrs: ' min="0" step="0.5"', opt: true })}
+            ${subF('휴일근로 — 8시간 이내 (시간)', 'holHours', { type: 'number', attrs: ' min="0" max="8" step="0.5"', opt: true })}
+            ${subF('휴일근로 — 8시간 초과 (시간)', 'holOtHours', { type: 'number', attrs: ' min="0" step="0.5"', opt: true })}
+            ${subF('연차 미사용 일수', 'unusedLeaveDays', { type: 'number', attrs: ' min="0" step="0.5"', opt: true })}
+          </div>
+          <p class="hint">${esc(P.base2Note)} ${esc(P.serviceNote)}</p>
+        </div>
+        <div id="sub-daily-box">
+          <h3>일급제 — 1개월 미만</h3>
+          <div class="form-grid cols-4">
+            ${subF('일용직 인건비 단가 (1일, 원)', 'dailyWage', { type: 'number', attrs: ' min="0" step="1000"', ph: '예산편성기본지침 일용직인건비 단가' })}
+            ${subF('근무 일수 (비우면 계약기간 평일로 자동)', 'dailyDays', { type: 'number', attrs: ' min="0" step="1"', opt: true })}
+            ${subF('주휴수당 주 수 (비우면 자동)', 'dailyWeeks', { type: 'number', attrs: ' min="0" step="1"', opt: true })}
+          </div>
+          <div class="check-grid">
+            ${subCheck('주휴수당 대상 — 지급 (주 15시간 이상, 1주 개근)', 'dailyWeekly', '적용 대상은 주휴수당을 지급합니다.')}
+            ${subCheck('단기대체 운전원 (자격증 소지자 가산 — 시중노임 단가 적용 가능)', 'dailyDriver', '1개월 미만 단기대체 운전원에 한함.')}
+          </div>
+          <p class="hint">${esc(P.dailyNote)} ${esc(P.noAllowanceNote)}</p>
+        </div>
+        <div id="sub-pay-summary"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><span class="step-no">5</span>복무 · 기타유급휴가 자동 산출표</h2><span class="count-badge" id="sub-leave-badge"></span></div>
+        <p class="hint">계약기간에 따른 기타유급휴가 차등 부여(Ⅱ.6 복무관리). 위 <b>계약 시작일·종료일</b>로 계약기간 구간을 자동 판정합니다.</p>
+        <div id="sub-leave-box"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><span class="step-no">6</span>업무대행공무원 지정 · 해제 · 수당 계산기</h2><span class="count-badge" id="sub-agency-badge"></span></div>
+        <p class="hint">「지방공무원 임용령」 제38조의16 — <b>월 20만원</b>, 같은 업무를 대행하는 공무원이 여러 명이면 대행 인원으로 나누어 지급(1인 지정 원칙, 여러 명이면 5인 이내). <b>결원발생에 따라 대체인력을 채용하는 경우 업무대행수당을 지급하지 않습니다.</b></p>
+        <div class="form-grid cols-4">
+          ${subF('대행 인원 (1~5인)', 'agPersons', { type: 'number', attrs: ' min="1" max="5" step="1"' })}
+          ${subF('수당 지급 요건(사유)', 'agReason', { select: agReasonOpts, span: 2 })}
+          ${subF('대행 시작일', 'agStart', { type: 'date' })}
+          ${subF('대행 종료일', 'agEnd', { type: 'date' })}
+          ${subF('피대행자 직급', 'agPPos', { opt: true, ph: '예: 교육행정8급' })}
+          ${subF('피대행자 성명 (저장 안 함)', 'agPName', { opt: true, ph: '서명·문서용' })}
+          ${subF('피대행 사유 (예: 육아휴직(첫째))', 'agPReason', { opt: true, span: 2, ph: '비우면 위 사유로 표시' })}
+          ${subF('피대행자 대행업무 (한 줄에 하나씩)', 'agPDuty', { type: 'textarea', span: 4, rows: 2, opt: true, ph: '예: 보안, 재난, 안전\n기록물, 정보공시, 민원' })}
+        </div>
+        <div class="check-grid">
+          ${subCheck('대체인력을 채용함 (채용 시 업무대행수당 미지급)', 'agSubHired', '결원발생에 따라 대체인력을 채용하는 경우 업무대행수당을 지급하지 않음.')}
+        </div>
+        <h3>대행자 <small class="muted">(대행 인원 수만큼 입력 · 성명은 저장하지 않음)</small></h3>
+        <div id="sub-agents-wrap"></div>
+        <div class="form-grid cols-4">
+          ${subF('지정 해제 사유', 'agReleaseReason', { select: [['return', '복직'], ['expire', '대행기간 만료'], ['fill', '결원보충'], ['hire', '대체인력 채용'], ['etc', '업무대행 필요성 소멸']] })}
+          ${subF('지정 해제일', 'agReleaseDate', { type: 'date' })}
+        </div>
+        <div id="sub-agency-result"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><span class="step-no">7</span>문서 생성 · 내려받기</h2></div>
+        <p class="hint">[예시문1~5] 공고문·표준근로계약서(월급제/일급제 전환)·업무대행공무원 지정/해제/수당 지급 요청, [서식1~9·9-1] 응시원서·자기소개서·개인정보 동의서·가족채용제한 확인서·비위면직자 체크리스트·성범죄/아동학대 조회 동의서·장애인학대 조회 동의서·보안서약서·채용서류 반환청구서/반환안내. 주민등록번호 입력칸은 없으며 서명 시 자필 기재입니다.</p>
+        <div class="sub-doc-tabs">
+          <div class="sub-doc-row"><span class="sub-doc-lab">예시문</span><div class="seg seg-wrap">${docSeg}</div></div>
+          <div class="sub-doc-row"><span class="sub-doc-lab">서식</span><div class="seg seg-wrap">${formSeg}</div></div>
+        </div>
+        <div class="doc-toolbar">
+          <div class="btn-row">
+            <button type="button" class="btn primary" id="sub-print">🖨 인쇄 / PDF 저장</button>
+            <button type="button" class="btn" id="sub-dl-doc">Word (.doc)</button>
+            <button type="button" class="btn" id="sub-dl-docx">워드 (.docx)</button>
+            <button type="button" class="btn" id="sub-dl-hwpx">한글 (.hwpx)</button>
+            <button type="button" class="btn accent" id="sub-copy-draft">📋 기안문·본문 복사</button>
+          </div>
+        </div>
+        <div class="preview-frame"><div id="sub-doc-preview"></div></div>
+        <h3>서식 일괄 출력</h3>
+        <p class="hint">출력할 서식을 체크한 뒤 <b>A4 인쇄·PDF</b> 또는 <b>한글(.hwpx)·워드(.docx) ZIP</b>으로 내려받습니다.</p>
+        <div class="nb-batch-outforms sub-form-outforms">${batchForms}</div>
+        <div class="btn-row">
+          <button type="button" class="btn primary" id="sub-batch-print">🖨 선택 서식 일괄 A4 인쇄 / PDF</button>
+          <button type="button" class="btn accent" id="sub-batch-hwpx">📦 서식 한글(.hwpx) ZIP</button>
+          <button type="button" class="btn" id="sub-batch-docx">📦 서식 워드(.docx) ZIP</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span class="step-no">📖</span>대체인력 기준 요약 (2027. 1. 1. 시행)</h2>
+        <div class="notes-grid">
+          <div class="note-box"><b>지원 대상</b><ul class="small-ol"><li>기관(학교)별 일반직 지방공무원의 정원 대비 직무에 종사할 수 있는 인원이 배치되지 않은 경우</li><li>휴직·휴가·교육훈련·출장·징계·직위해제, 근무시간 면제제도(전부면제·일부면제 연 1,000시간 이상) 적용 공무원 등의 사유로 <b>2주 이상 연속</b> 결원(단, <b>조리·운전직렬은 1일 이상</b>)</li><li>근무시간 면제제도에 따라 정원이 배정된 기관(학교)은 제외</li><li>신분: 공무원이 아니며 결원에 따른 한시적 지원 인력(기간제근로자), 무기계약 전환 대상 아님</li></ul></div>
+          <div class="note-box"><b>채용 원칙</b><ul class="small-ol"><li>공개경쟁채용이 원칙 — <b>3개월 이상 인력 채용은 반드시 공개 채용</b></li><li>3개월 이내 단기 결원 보충, 긴급한 사업 수행, 지역별 인력풀이 있는 경우 공고 생략 가능</li><li>동일 기관 내 <b>계속근로기간 2년 초과 불가</b> (예외: 휴직·파견 복귀 시까지 대행, 만 55세 이상 고령자)</li><li>보안 유출·회계 사고 방지를 위해 중요도가 높은 주요 업무·책임 업무는 부여하지 않도록 사무분장 조정</li></ul></div>
+          <div class="note-box"><b>채용자격</b><ul class="small-ol"><li>만 18세 이상인 사람</li><li>「아동·청소년의 성보호에 관한 법률」 제56조 성범죄자 아님(해당기관)</li><li>「아동복지법」 제29조의3 아동학대 관련 범죄전력자 아님(해당기관)</li><li>「부패방지 및 권익위원회의 설치와 운영에 관한 법률」 제82조 비위면직자 아님</li><li>「장애인복지법」 제59조의3 취업 제한 대상자 여부 확인(특수학교(급)·특수교육지원센터)</li></ul></div>
+          <div class="note-box"><b>근로계약 · 적용시기</b><ul class="small-ol"><li>근로형태: 상시(전일) 근무, 근로일·근로시간은 소속 기관(학교) 교직원과 동일하게 적용함을 원칙</li><li>계약종료일은 특별한 사정(6개월 미만 단기휴직 등)이 없는 경우 해당 직렬의 정기발령일 전까지</li><li>2027. 1. 1. 이후 공고 및 근로계약 시 본 기준 적용</li><li>2027. 1. 1. 이전 계약자도 인건비 지급 시 Ⅲ. 인건비 지급 기준 적용</li></ul></div>
+          <div class="note-box"><b>임금 지급 기준</b><ul class="small-ol"><li>1개월 미만: 「교육비특별회계 예산편성기본지침」 일용직인건비 단가(주휴수당 적용 대상은 주휴수당 지급), 단기대체 운전원은 시중노임 단가 적용 가능</li><li>1개월 이상: 교육공무직원 임금지급기준의 <b>기본급 2유형</b> (처우개선 시 처우개선분 반영)</li><li>사회보험료 기관부담금 실소요액 · 임금 지급일 매월 말일(1개월 미만은 기관 별도 정함)</li></ul></div>
+          <div class="note-box"><b>수당 (2026. 12월 현재)</b><ul class="small-ol"><li>가족수당: 배우자 월 40,000원 / 부양가족(자녀 외) 1인당 20,000원 / 자녀 첫째 50,000원·둘째 80,000원·셋째 이상 120,000원</li><li>근속수당: 1년당 41,000원, 상한 24년(지방공무원 대체인력 경력만 인정)</li><li>정액급식비 월 160,000원 · 명절휴가비 연 2,144,500원(1,072,250원×2회, 설·추석 재직자)</li><li>정기상여금(요건: 2027.1.1. 현재 근로계약 관계, 주 15시간 이상, 계약기간 1년 이상, 산정기간 근무) · 위험수당 월 70,000원(조리직렬)</li><li>연장·야간·휴일근로수당(통상임금 50% 가산, 휴일 8시간 초과 100% 가산) · 연차휴가미사용수당</li><li>계약기간 1개월 미만은 수당 미지급(근무시간 외 근로 수당은 지급)</li></ul></div>
+          <div class="note-box"><b>퇴직금</b><ul class="small-ol"><li>지급대상: 1년 이상 근로한 일반직 지방공무원 대체인력(「근로자 퇴직급여 보장법」)</li><li>DB형: 계속근로 1년에 대한 평균임금(또는 통상임금) 30일분</li><li>DC형: 매년 지급받는 임금총액의 1/12 &lt;권장&gt;</li><li>연도별 적립액을 대체인력 인건비(퇴직금) 신청 후 적립, 퇴직확정 시 퇴직금 지급(퇴직 후 14일 이내)</li></ul></div>
+          <div class="note-box"><b>업무대행공무원</b><ul class="small-ol"><li>육아휴직에 따른 결원: 전 기간</li><li>육아휴직 외 휴직: 6개월 미만</li><li>30일 이상 연속된 병가·휴가(유산휴가·사산휴가 한정): 6개월 미만</li><li>재난·재해대응을 위한 30일 이상 연속된 출장·파견: 6개월 미만</li><li>지급액 월 20만원 ÷ 대행 인원(5인 이내) · <b>대체인력 채용 시 미지급</b></li></ul></div>
+          <div class="note-box"><b>복무 · 법정휴가</b><ul class="small-ol"><li>연차유급휴가(근로기준법 제60조), 생리휴가(월 1일, 무급, 여성), 출산전후휴가 90일(유급 60일), 배우자출산휴가 20일, 난임치료휴가(연 6일, 최초 4일 유급), 배우자 유산·사산휴가(5일, 최초 3일 유급), 가족돌봄휴가(무급)</li><li>공가(유급): 병역판정검사·소집·훈련, 투표, 건강진단·건강검진·결핵검진, 필수예방접종 등</li></ul></div>
+        </div>
+        <p class="hint">근거: 「${esc(SUB.basis)}」 · 「${esc(SUB.detailPayRule)}」 · 「강원특별자치도교육청 교육공무직 공정채용 지침」 준용 · 「지방공무원 임용령」 제38조의16 · 「강원특별자치도교육감 소속 지방공무원 복무 조례」 [별표3]. 서식·예시문은 기관(학교) 실정에 맞추어 활용하세요.</p>
+      </div>`;
+  }
+
+  function subRenderAgents() {
+    var s = S.substitute, wrap = el('sub-agents-wrap');
+    if (!wrap) return;
+    var n = Math.max(1, Math.min(5, Math.floor(num(s.agPersons) || 1)));
+    while (s.agents.length < n) s.agents.push({ pos: '', name: '', start: '', end: '', duty: '' });
+    var html = '<div class="table-scroll"><table class="grid-table sub-agents-table"><thead><tr><th>순번</th><th>직급</th><th>성명 (저장 안 함)</th><th>대행 시작일</th><th>대행 종료일</th><th>대행업무</th></tr></thead><tbody>';
+    for (var i = 0; i < n; i++) {
+      var a = s.agents[i] || {};
+      html += '<tr><td class="num">' + (i + 1) + '</td>' +
+        '<td><input type="text" data-subf="agents.' + i + '.pos" value="' + esc(a.pos || '') + '" placeholder="예: 교육행정7급"></td>' +
+        '<td><input type="text" data-subf="agents.' + i + '.name" value="' + esc(a.name || '') + '" placeholder="○○○"></td>' +
+        '<td><input type="date" data-subf="agents.' + i + '.start" value="' + esc(a.start || s.agStart || '') + '"></td>' +
+        '<td><input type="date" data-subf="agents.' + i + '.end" value="' + esc(a.end || s.agEnd || '') + '"></td>' +
+        '<td><input type="text" data-subf="agents.' + i + '.duty" value="' + esc(a.duty || '') + '" placeholder="대행업무"></td></tr>';
+    }
+    html += '</tbody></table></div>';
+    wrap.innerHTML = html;
+  }
+
+  function subValidationList(c) {
+    var s = S.substitute, R = D.SUBSTITUTE.rules;
+    var out = [];
+    function add(level, title, detail) { out.push({ level: level, title: title, detail: detail }); }
+
+    if (!c.hasPeriod) add('err', '근로계약 기간 미입력', '계약 시작일·종료일을 입력하세요.');
+    else if (c.openRecruitRequired) add('ok', '공개경쟁채용 필수 — 계약기간 약 ' + c.months + '개월(3개월 이상)', '3개월 이상 인력 채용의 경우 반드시 공개 채용해야 합니다(공고문·서류전형·면접전형).');
+    else add('warn', '공개채용 생략 가능 — 계약기간 약 ' + c.months + '개월(3개월 미만)', '3개월 이내 단기 결원 보충, 긴급한 사업 수행 또는 지역별 인력풀이 있는 경우 공고를 생략할 수 있습니다. 공개경쟁채용이 원칙입니다.');
+
+    if (c.noAllocate) add('ok', '지원 대상 — 정원 대비 미배치', '일반직 지방공무원의 정원 대비 직무에 종사할 수 있는 인원이 배치되지 않은 경우로 인건비 지원 대상입니다.');
+    else if (c.exemptAllocated) add('err', '지원 대상 제외 — 근무시간 면제제도 정원 배정 기관', '근무시간 면제제도에 따라 정원이 배정된 기관(학교)은 제외됩니다.');
+    else if (c.gapEnough) add('ok', '지원 대상 — ' + ((c.isCook || c.isDriver) ? '조리·운전직렬 1일 이상' : '2주 이상 연속') + ' 결원 (' + c.gapDays + '일)', '결원 사유: ' + c.reason + (s.timeExempt !== 'none' ? ' · 근무시간 면제 ' + (s.timeExempt === 'full' ? '전부면제' : '일부면제(연 1,000시간 이상)') : ''));
+    else if (!c.gapDays) add('err', '결원 기간 미입력 — 지원 대상 판정 불가', '결원 시작일·종료일 또는 결원 일수를 입력하세요(2주 이상 연속, 조리·운전직렬은 1일 이상).');
+    else add('warn', '지원 대상 아님 — 결원 ' + c.gapDays + '일(기준 ' + c.gapRequired + '일 미만)', ((c.isCook || c.isDriver) ? '조리·운전직렬은 1일 이상' : '2주(14일) 이상 연속') + ' 결원이어야 합니다.');
+
+    if (!c.hasPeriod) add('info', '계속근로기간 2년 초과 여부', '계약기간을 입력하면 동일 기관 계속근로기간을 판정합니다.');
+    else if (!c.serviceOver2y) add('ok', '계속근로기간 ' + c.totalServiceMonths + '개월 — 2년 이내', '동일 기관 내 계속근로기간은 2년을 초과할 수 없습니다(현재 약 ' + c.totalServiceMonths + '개월).');
+    else if (c.exceptReturn) add('warn', '계속근로 ' + c.totalServiceMonths + '개월 — 2년 초과이나 예외 적용', '휴직·파견 등으로 결원이 발생하여 해당 근로자가 복귀할 때까지 업무를 대행하는 경우(「기간제법」 제4조제1항제2호)는 예외입니다.');
+    else if (c.exceptSenior) add('warn', '계속근로 ' + c.totalServiceMonths + '개월 — 2년 초과이나 예외 적용', '만 55세 이상 고령자와 근로계약을 체결하는 경우(「기간제법」 제4조제1항제4호, 「고령자고용법」 제2조제1호)는 예외입니다.');
+    else add('err', '계속근로기간 ' + c.totalServiceMonths + '개월 — 2년 초과 불가', '동일 기관 내 계속근로기간 2년 초과 불가. 예외(휴직·파견 복귀 시까지 대행 / 만 55세 이상)에 해당하면 ②의 예외를 체크하세요.');
+
+    if (c.applicantAge != null) {
+      if (c.applicantAge < R.ageMin) add('err', '응시 연령 만 ' + c.applicantAge + '세 — 만 18세 미만 응시 불가', '채용자격은 만 18세 이상인 사람입니다.');
+      else if (c.applicantAge >= R.ageSenior) add('info', '응시 연령 만 ' + c.applicantAge + '세 — 만 55세 이상(고령자 예외 가능)', '만 55세 이상 고령자와 근로계약을 체결하는 경우 계속근로 2년 초과 제한 예외 대상이 됩니다.');
+      else add('ok', '응시 연령 만 ' + c.applicantAge + '세 — 만 18세 이상', '채용자격(연령) 충족.');
+    }
+
+    var c1 = c.isCook ? '조리직렬 — 위험수당 월 70,000원 대상 · 결원 기준 1일 이상 · 최종합격자 건강진단결과서(구 보건증) 제출' :
+      c.isDriver ? '운전직렬 — 결원 기준 1일 이상 · 1개월 미만 단기대체 운전원은 시중노임 단가 적용 가능' :
+      c.seriesLabel + ' — 결원 기준 2주(14일) 이상';
+    add('info', '직렬: ' + c1, '만 18세 이상 · 성범죄·아동학대·비위면직자·장애인학대 취업제한 해당 여부 확인.');
+    return out;
+  }
+
+  function renderSubValidation(c) {
+    var wrap = el('sub-validation-wrap'), badge = el('sub-valid-badge');
+    if (!wrap) return;
+    var list = subValidationList(c);
+    var cnt = { ok: 0, warn: 0, err: 0, info: 0 };
+    list.forEach(function (o) { cnt[o.level]++; });
+    if (badge) {
+      badge.textContent = cnt.err ? '확인 필요 ' + cnt.err + '건' : cnt.warn ? '주의 ' + cnt.warn + '건' : '통과';
+      badge.style.background = cnt.err ? '#fdecea' : cnt.warn ? '#fff3d1' : '#e9f6ee';
+      badge.style.color = cnt.err ? '#b3261e' : cnt.warn ? '#8f5c00' : '#1b7a3d';
+    }
+    var icons = { ok: '✓', warn: '!', err: '✕', info: 'i' };
+    wrap.innerHTML = '<div class="validation-head"><b>지원 대상 · 채용 기준 자동 검증</b><span class="v-summary ' + (cnt.err ? 'err' : cnt.warn ? 'warn' : 'ok') + '">통과 ' + cnt.ok + ' · 주의 ' + cnt.warn + (cnt.err ? ' · 확인 필요 ' + cnt.err : '') + '</span></div>' +
+      '<div class="validation-list">' + list.map(function (o) {
+        return '<div class="v-item ' + o.level + '"><span class="v-ico">' + icons[o.level] + '</span><div><b>' + esc(o.title) + '</b><small>' + esc(o.detail) + '</small></div></div>';
+      }).join('') + '</div>';
+  }
+
+  function renderSubScore(c) {
+    var box = el('sub-score-result'), badge = el('sub-score-badge');
+    if (!box) return;
+    var SUB = D.SUBSTITUTE;
+    var ivRows = SUB.interviewItems.map(function (it) {
+      return ['　· ' + it.label, commaJs(c.interview[it.id]) + ' / ' + it.max];
+    });
+    var html = '<div class="summary-cards">' +
+      '<div class="sum-card pay"><span>서류전형(1차) — 50점</span><strong id="sub-score-doc">' + commaJs(c.docTotal) + '점</strong><small>자격 ' + commaJs(c.qualScore) + '/25' + (c.qualGrade ? ' (' + esc(c.qualGrade.label) + ' ' + esc(c.qualGrade.range) + ')' : '') + ' + 경력 ' + commaJs(c.careerPts) + '/25 (' + esc(c.careerLabel) + ')</small></div>' +
+      '<div class="sum-card ' + (c.interviewPass ? 'net' : 'deduct') + '"><span>면접전형(2차) — 50점</span><strong id="sub-score-interview">' + commaJs(c.interviewTotal) + '점</strong><small>' + (c.interviewPass ? '합격기준(25점) 이상 — 과락 아님' : '합격기준 25점(만점의 50%) 미만 — 과락 불합격') + '</small></div>' +
+      '<div class="sum-card pay"><span>서류 + 면접 합계 — 100점</span><strong id="sub-score-total">' + commaJs(c.totalScore) + '점</strong><small id="sub-score-status">' + (c.interviewPass ? '최종 합격자: 합산 고득점자 순(동점 시 면접 → 경력 → 자격)' : '면접 과락으로 불합격') + ' · 1·2차 점수차 ' + commaJs(c.scoreDiff) + '점(허용 10점)</small></div>' +
+      '</div>';
+    if (!c.interviewPass) html += '<div class="banner err" id="sub-score-fail"><b>면접 과락:</b> 면접전형 ' + commaJs(c.interviewTotal) + '점은 만점(50점)의 50%인 25점 미만으로, 과락 불합격 처리 대상입니다.</div>';
+    else html += '<div class="banner ok"><b>면접 합격기준 충족:</b> 면접전형 ' + commaJs(c.interviewTotal) + '점(합격기준 25점 이상).</div>';
+    if (!c.scoreDiffOk) html += '<div class="banner warn" id="sub-score-gapwarn"><b>1·2차 점수차 ' + commaJs(c.scoreDiff) + '점 — 10점 범위 초과:</b> 1차(서류 ' + commaJs(c.docTotal) + '점)와 2차(면접 ' + commaJs(c.interviewTotal) + '점)의 점수차는 10점의 범위를 넘을 수 없습니다.</div>';
+    else html += '<div class="banner info" id="sub-score-gapok"><b>1·2차 점수차 ' + commaJs(c.scoreDiff) + '점 — 허용 범위(10점 이내) 충족.</b> 기본 배점 기준 ±5점 범위 안에서 전형요소 점수를 가감·조정할 수 있습니다.</div>';
+    if (c.interviewOver) html += '<div class="banner warn"><b>면접 점수 범위 확인:</b> 면접 평가 항목은 각 0~10점 범위에서 입력하세요. 범위를 벗어난 값은 잘라서 계산했습니다.</div>';
+    html += '<details class="salary-details"><summary>📋 전형요소별 배점표 · 경력 급간표 · 면접 평가 항목 보기</summary>' +
+      '<div class="table-scroll"><table class="grid-table"><thead><tr><th>단계</th><th>전형요소</th><th class="num">배점</th><th>점수부여 방법</th></tr></thead><tbody>' +
+      '<tr><td>서류전형(1차)</td><td>자격</td><td class="num">25점</td><td>대체직종 관련성을 고려하여 점수 부여(25~21 최우수 · 20~16 우수 · 15~11 보통 · 10~0 미흡, 중간점수 부여 가능)</td></tr>' +
+      '<tr><td>서류전형(1차)</td><td>경력</td><td class="num">25점</td><td>대체인력경력 및 유사직종 근무경력에 따른 차등 점수 부여</td></tr>' +
+      '<tr><td>면접전형(2차)</td><td>면접</td><td class="num">50점</td><td>업무전문성(10) · 인성태도(10) · 발전가능성(10) · 의사발표력(10) · △△능력(10) — 최고 10점~최저 0점, 만점의 50% 미만 과락</td></tr>' +
+      '<tr class="sum-row"><td>합계</td><td></td><td class="num">100점</td><td>기본 배점 기준 5점의 범위 안에서 전형요소 점수 가감·조정 가능 · 1차와 2차 점수차 10점 범위 초과 불가</td></tr>' +
+      '</tbody></table></div>' +
+      '<div class="table-scroll"><table class="grid-table"><thead><tr><th>경력 인정 기간</th><th class="num">급간 배점</th></tr></thead><tbody>' +
+      SUB.careerTable.map(function (r) { return '<tr><td>' + esc(r.label) + '</td><td class="num">' + r.pts + '점</td></tr>'; }).join('') +
+      '</tbody></table></div>' +
+      '<div class="table-scroll"><table class="grid-table"><tbody>' + ivRows.map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td class="num">' + esc(r[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '</details>';
+    box.innerHTML = html;
+    if (badge) {
+      badge.textContent = !c.interviewPass ? '면접 과락' : c.scoreDiffOk ? '총 ' + commaJs(c.totalScore) + '점' : '점수차 확인';
+      badge.style.background = !c.interviewPass || !c.scoreDiffOk ? '#fff3d1' : '#e9f6ee';
+      badge.style.color = !c.interviewPass || !c.scoreDiffOk ? '#8f5c00' : '#1b7a3d';
+    }
+  }
+
+  function renderSubPay(c) {
+    var s = S.substitute, P = c.sub.pay, SUB = c.sub;
+    var mBox = el('sub-monthly-box'), dBox = el('sub-daily-box'), box = el('sub-pay-summary'), badge = el('sub-pay-mode-badge');
+    if (mBox) mBox.classList.toggle('hidden', c.payMode !== 'monthly');
+    if (dBox) dBox.classList.toggle('hidden', c.payMode !== 'daily');
+    if (badge) badge.textContent = c.payMode === 'daily' ? '일급제' : '월급제 · 약 ' + c.months + '개월';
+    if (!box) return;
+    var html = '';
+    if (c.payMode === 'daily') {
+      var d = c.daily;
+      html += '<div class="summary-cards">' +
+        '<div class="sum-card pay"><span>일당 × 근무일수</span><strong id="sub-pay-total">' + commaJs(d.base) + '원</strong><small>' + commaJs(d.wage) + '원 × ' + commaJs(d.days) + '일' + (s.dailyDays === '' || s.dailyDays == null ? ' (계약기간 평일 자동 계산)' : '') + '</small></div>' +
+        '<div class="sum-card deduct"><span>주휴수당 합계</span><strong id="sub-daily-weekly">' + commaJs(d.weeklyTotal) + '원</strong><small>' + (d.weeklyOn ? '주 ' + commaJs(d.weeklyPerWeek) + '원 × ' + commaJs(d.weeks) + '주 (주 ' + c.weeklyHours + '시간, 시급 약 ' + commaJs(d.hourly) + '원)' : (d.weeklyEligibleByHours ? '주휴수당 미대상(꺼짐)' : '주 15시간 미만 — 주휴수당 대상 아님')) + '</small></div>' +
+        '<div class="sum-card net"><span>합계 (일급 + 주휴수당)</span><strong id="sub-daily-total">' + commaJs(d.total) + '원</strong><small>1개월 미만 — 가족수당·근속수당·정액급식비 등 수당 미지급(근무시간 외 근로 수당 제외)</small></div>' +
+        '</div>';
+      html += '<div class="banner info"><b>일급제 안내:</b> ' + esc(P.dailyNote) + ' ' + esc(P.noAllowanceNote) + '</div>';
+      if (d.driver) html += '<div class="banner warn"><b>단기대체 운전원:</b> 1개월 미만 계약 시 자격증 소지자 가산 시중노임 단가를 적용할 수 있습니다 — 예산편성기본지침·시중노임 단가를 확인하세요.</div>';
+      html += '<div class="banner info"><b>2027년 적정임금:</b> 시급 ' + commaJs(P.adequateHourly2027) + '원(최저임금 10,700원 × 118%) — 위 단가가 2027년 적정임금보다 미달하는 경우 추가 보전액을 적용받습니다(표준근로계약서 문구 자동 포함).</div>';
+      html += '<div class="banner info"><b>공정수당:</b> 기타 복리후생적 금품인 2027년 공정수당 등은 요건 충족 시 적용받는다 — 「' + esc(SUB.detailPayRule) + '」에 따라 수당(임금) 산출·인건비 신청·지급.</div>';
+    } else {
+      var mo = c.monthly;
+      var third = c.allowanceEligible ? ('공정수당 예상 ' + commaJs(c.allowanceAmount) + '원') : (c.retire.eligible ? ('퇴직금(DB) 연 ' + commaJs(c.retire.dbPerYear) + '원') : '퇴직금 대상 아님');
+      html += '<div class="summary-cards">' +
+        '<div class="sum-card pay"><span>월 임금 합계 (기본급 + 수당)</span><strong id="sub-pay-total">' + commaJs(mo.monthlyTotal) + '원</strong><small>기본급 ' + commaJs(mo.base) + ' + 근속 ' + commaJs(mo.servicePay) + ' + 급식 ' + commaJs(mo.meal) + (mo.risk ? ' + 위험 ' + commaJs(mo.risk) : '') + ' + 가족 ' + commaJs(mo.family) + '</small></div>' +
+        '<div class="sum-card deduct"><span>2027년 적정임금 보전액 (최저임금 해당 항목)</span><strong id="sub-adequate-gap">' + commaJs(mo.adequateGap) + '원</strong><small>적정임금 월 ' + commaJs(mo.adequate) + '원 vs 기본급+근속수당+정액급식비 ' + commaJs(mo.adequateBase) + '원' + (mo.adequateGap > 0 ? ' → 추가 보전액 적용' : ' → 적정임금 이상') + '</small></div>' +
+        '<div class="sum-card ' + (c.allowanceEligible ? 'net' : 'pay') + '"><span>' + (c.allowanceEligible ? '공정수당 예상 (1년 미만)' : '퇴직금 / 공정수당') + '</span><strong id="sub-allowance">' + (c.allowanceEligible ? commaJs(c.allowanceAmount) + '원' : (c.retire.eligible ? commaJs(c.retire.dbPerYear) + '원/년' : '-')) + '</strong><small>' + esc(third) + '</small></div>' +
+        '</div>';
+
+      /* 적정임금 */
+      if (mo.adequateGap > 0) html += '<div class="banner warn" id="sub-adequate-banner"><b>2027년 적정임금 미달 — 추가 보전액 ' + commaJs(mo.adequateGap) + '원:</b> 2027년 적정임금은 최저임금 10,700원 × 118% = 시급 ' + commaJs(P.adequateHourly2027) + '원, 전일제 월 ' + commaJs(mo.adequate) + '원입니다. 최저임금 해당 항목(기본급+근속수당+정액급식비) ' + commaJs(mo.adequateBase) + '원이 미달하므로 추가 보전액 ' + commaJs(mo.adequateGap) + '원을 적용합니다(보전액은 통상임금). 근로계약서·공고문에 해당 문구가 자동 포함됩니다.</div>';
+      else html += '<div class="banner ok" id="sub-adequate-banner"><b>2027년 적정임금 이상:</b> 최저임금 해당 항목(기본급+근속수당+정액급식비) ' + commaJs(mo.adequateBase) + '원 ≥ 2027년 적정임금 월 ' + commaJs(mo.adequate) + '원 — 추가 보전액 없음(공고문·계약서에 「요건 충족 시」 문구 포함).</div>';
+
+      /* 공정수당 */
+      if (c.allowanceEligible) html += '<div class="banner info" id="sub-allowance-banner"><b>2027년 공정수당(요건 충족 시):</b> ' + esc(c.allowanceBracket) + ' — ' + esc(c.allowanceCalc) + '. 「' + esc(SUB.detailPayRule) + '」에 따라 수당(임금) 산출·인건비 신청·지급. 공정수당은 계약 만료 시 일시 지급(임금 아님 · 소득세법상 퇴직소득).</div>';
+      else html += '<div class="banner info" id="sub-allowance-banner"><b>2027년 공정수당:</b> ' + esc(c.allowanceReason) + '</div>';
+
+      /* 퇴직금 */
+      if (c.retire.eligible) html += '<div class="banner ok" id="sub-retire-banner"><b>퇴직금 대상 (계속근로 ' + c.retire.years + '년, 1년 이상):</b> DB형 — 계속근로 1년에 평균임금(또는 통상임금) 30일분 ≈ <b>' + commaJs(c.retire.dbPerYear) + '원/년</b>(총 약 ' + commaJs(c.retire.dbTotal) + '원) · DC형 — 연 임금총액의 1/12 권장 ≈ <b>' + commaJs(c.retire.dcPerYear) + '원/년</b>. 연도별 적립액을 대체인력 인건비(퇴직금) 신청 후 적립, 퇴직확정 시 퇴직금 지급(퇴직 후 14일 이내).</div>';
+      else html += '<div class="banner info" id="sub-retire-banner"><b>퇴직금:</b> 지급대상은 1년 이상 근로한 일반직 지방공무원 대체인력입니다(현재 계속근로 약 ' + c.totalServiceMonths + '개월). DB형 30일분 / DC형 연 임금총액 1/12 권장.</div>';
+
+      /* 산출 내역 표 */
+      html += '<details class="salary-details" open><summary>📋 월 임금 산출 내역 (2026. 12월 현재 기준)</summary><div class="table-scroll"><table class="grid-table" id="sub-pay-table"><thead><tr><th>항목</th><th>산정 기준</th><th class="num">금액</th></tr></thead><tbody>' +
+        '<tr><td>기본급 (2유형)</td><td>교육공무직원 임금지급기준 기본급 2유형</td><td class="num">' + commaJs(mo.base) + '원</td></tr>' +
+        '<tr><td>근속수당</td><td>1년당 41,000원 × ' + Math.floor(mo.serviceYears) + '년(상한 24년, 지방공무원 대체인력 경력만 인정)</td><td class="num">' + commaJs(mo.servicePay) + '원</td></tr>' +
+        '<tr><td>정액급식비</td><td>월 160,000원</td><td class="num">' + commaJs(mo.meal) + '원</td></tr>' +
+        '<tr><td>위험수당</td><td>' + (c.isCook ? '조리직렬 — 월 70,000원' : '조리직렬 아님 — 해당 없음') + '</td><td class="num">' + commaJs(mo.risk) + '원</td></tr>' +
+        '<tr><td>가족수당</td><td>배우자 ' + commaJs(mo.spouse) + ' + 부양가족(자녀 외) ' + commaJs(mo.dep) + ' + 자녀 ' + commaJs(mo.ch1 + mo.ch2 + mo.ch3) + '</td><td class="num">' + commaJs(mo.family) + '원</td></tr>' +
+        '<tr class="sum-row"><td colspan="2">월 임금 합계 (가족수당 포함)</td><td class="num">' + commaJs(mo.monthlyTotal) + '원</td></tr>' +
+        (mo.extrasTotal > 0 ? '<tr><td>연장·야간·휴일·연차미사용</td><td>통상시급 ' + commaJs(mo.hourlyOrdinary) + '원(기본급+근속+정액급식비 ÷ 209) · 연장 ' + commaJs(mo.otPay) + ' + 야간 ' + commaJs(mo.nightPay) + ' + 휴일 ' + commaJs(mo.holPay) + ' + 연차미사용 ' + commaJs(mo.unusedPay) + '</td><td class="num">' + commaJs(mo.extrasTotal) + '원</td></tr>' : '') +
+        '<tr><td>명절휴가비 (연 단위)</td><td>' + mo.holidayCount + '회 × 1,072,250원(연 2,144,500원) — 설·추석 지급기준일 현재 재직자' + (s.holidayCount === 'auto' ? ' · 계약기간 기준 자동 추정' : '') + '</td><td class="num">' + commaJs(mo.holidayBonus) + '원</td></tr>' +
+        '<tr><td>정기상여금</td><td>요건 충족 시 지급 — ' + esc(P.annualBonusNote) + '</td><td class="num">요건 안내</td></tr>' +
+        '</tbody></table></div></details>';
+      html += '<div class="banner info"><b>기타 수당 기준:</b> ' + esc(P.holidayNote) + ' ' + esc(P.overtimeNote) + ' ' + esc(P.payDayNote) + ' ' + esc(P.taxNote) + '</div>';
+      html += '<p class="hint">「' + esc(SUB.detailPayRule) + '」에 따라 수당(임금)을 산출·인건비 신청·지급합니다(세부 지급 요령 개정 시 개정된 기준을 따름). 대체인력 인건비 신청방법은 예산과 대체인력 인건비 신청 안내 공문에 따릅니다.</p>';
+    }
+    box.innerHTML = html;
+  }
+
+  function renderSubLeave(c) {
+    var box = el('sub-leave-box'), badge = el('sub-leave-badge');
+    if (!box) return;
+    var SUB = c.sub;
+    var cellVal = function (v) {
+      if (v === '월할') return '연 60일 월할\n(약 ' + c.sickProrated + '일)';
+      if (v === '조례') return '복무조례 [별표3]';
+      return v;
+    };
+    var head = '<tr><th>구분</th>' + SUB.leave.cols.map(function (col, i) {
+      return '<th class="' + (i === c.bucket ? 'sub-active' : '') + '">' + esc(col) + '</th>';
+    }).join('') + '</tr>';
+    var body = SUB.leave.rows.map(function (row) {
+      return '<tr><th>' + esc(row.label) + '</th>' + SUB.leave.cols.map(function (col, i) {
+        return '<td class="' + (i === c.bucket ? 'sub-active' : '') + '">' + esc(cellVal(row.values[i])) + '</td>';
+      }).join('') + '</tr>';
+    }).join('');
+    var cur = c.hasPeriod ? ('현재 계약기간: <b>약 ' + c.months + '개월</b> (' + SUB.leave.cols[c.bucket] + ' 구간) — 병가 ' + (c.bucket === 0 ? '미부여' : '연 60일 월할 약 ' + c.sickProrated + '일') + ', 입영동행휴가 ' + (c.bucket === 0 ? '미부여' : '1일') + ', 학습휴가 ' + ['미부여', '1일', '2일', '3일', '4일', '5일'][c.bucket] + ', 자녀돌봄휴가 ' + ['미부여', '1일', '1일', '2일', '2일', '2일'][c.bucket] + ', 경조사휴가 ' + (c.bucket === 0 ? '미부여' : '복무조례 [별표3]') + '.') : '계약 시작일·종료일을 입력하면 해당 구간을 표시합니다.';
+    box.innerHTML = '<div class="banner info" id="sub-leave-current">' + cur + '</div>' +
+      '<div class="table-scroll"><table class="grid-table sub-leave-table" id="sub-leave-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
+      '<p class="hint">※ ' + SUB.leave.notes.map(esc).join(' ※ ') + '</p>';
+    if (badge) badge.textContent = c.hasPeriod ? SUB.leave.cols[c.bucket] : '기간 미입력';
+  }
+
+  function renderSubAgency(c) {
+    var box = el('sub-agency-result'), badge = el('sub-agency-badge');
+    if (!box) return;
+    var A = c.agency, s = S.substitute;
+    var html = '';
+    if (A.subHired) {
+      html += '<div class="banner err" id="sub-agency-warn"><b>⚠ 대체인력 채용 시 업무대행수당 미지급</b> — 결원발생에 따라 대체인력을 채용하는 경우 업무대행수당을 지급하지 않습니다. 업무대행공무원 지정만 하고 수당은 지급하지 않습니다.</div>';
+    }
+    html += '<div class="summary-cards">' +
+      '<div class="sum-card ' + (A.eligible ? 'pay' : 'deduct') + '"><span>1인당 월 업무대행수당</span><strong id="sub-agency-per">' + commaJs(A.perPerson) + '원</strong><small>' + (A.subHired ? '대체인력 채용 — 미지급(0원)' : '월 ' + commaJs(A.monthly) + '원 ÷ ' + A.persons + '인') + '</small></div>' +
+      '<div class="sum-card ' + (A.eligible ? 'net' : 'deduct') + '"><span>지급 요건 판정</span><strong id="sub-agency-eligible">' + (A.eligible ? '지급 대상' : '지급 대상 아님') + '</strong><small>' + esc(A.reason.label + ' — ' + A.reason.period) + (A.days ? ' · 대행 ' + A.days + '일(약 ' + A.months + '개월)' : '') + '</small></div>' +
+      '<div class="sum-card pay"><span>대행 인원</span><strong id="sub-agency-persons">' + A.persons + '명</strong><small>1인 지정이 원칙, 여러 명이면 5인 이내 ' + (A.personsRaw > 5 ? '(입력 ' + A.personsRaw + '명 — 5인 초과)' : '') + ' · 월 합계 ' + commaJs(A.eligible ? A.perPerson * A.persons : 0) + '원</small></div>' +
+      '</div>';
+    if (A.problems.length) html += A.problems.map(function (p) { return '<div class="banner warn"><b>확인 필요:</b> ' + esc(p) + '</div>'; }).join('');
+    if (A.bad) html += '<div class="banner err"><b>대행 기간 오류:</b> 대행 종료일이 시작일보다 빠릅니다.</div>';
+    html += '<p class="hint">' + esc(D.SUBSTITUTE.agency.note) + ' 지정 시 피대행자·대행기간·대행 업무를 명시합니다. 다음 사유로 업무대행의 필요성이 없어진 경우 그 사유가 발생한 날부터 지정을 해제합니다: 업무대행기간 만료, 휴가·휴직자의 복귀(복직), 결원보충, 대체인력 채용 등.</p>';
+    var agents = c.agency && s.agents ? s.agents.slice(0, A.persons) : [];
+    box.innerHTML = html;
+    if (badge) {
+      badge.textContent = A.subHired ? '대체인력 채용 — 수당 미지급' : A.eligible ? '1인당 ' + commaJs(A.perPerson) + '원' : '지급 대상 아님';
+      badge.style.background = A.subHired ? '#fdecea' : A.eligible ? '#e9f6ee' : '#fff3d1';
+      badge.style.color = A.subHired ? '#b3261e' : A.eligible ? '#1b7a3d' : '#8f5c00';
+    }
+  }
+
+  function subModelFor(view) {
+    var s = S.substitute;
+    if (view === 'notice') return DOC.buildSubNotice(s);
+    if (view === 'contract') return DOC.buildSubContract(s);
+    if (view === 'appoint') return DOC.buildSubAppoint(s);
+    if (view === 'release') return DOC.buildSubRelease(s);
+    if (view === 'payreq') return DOC.buildSubPayReq(s);
+    return DOC.buildSubForm(view, s);
+  }
+
+  function renderSubPreview(c) {
+    var s = S.substitute;
+    var box = el('sub-doc-preview');
+    if (!box) return;
+    lastSubModels = {};
+    var view = s.docView || 'notice';
+    lastSubModels[view] = subModelFor(view);
+    box.innerHTML = DOC.modelToSheetHtml(lastSubModels[view]);
+    qsa('#tab-substitute [data-sub-doc-view]').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-sub-doc-view') === view);
+    });
+  }
+
+  function renderSubstitute() {
+    if (!S.substitute) return;
+    var c = DOC.substituteCalc(S.substitute);
+    lastSubCalc = c;
+    var periodNote = el('sub-period-note');
+    if (periodNote) {
+      if (!c.hasPeriod) periodNote.innerHTML = '<div class="banner err"><b>계약기간을 입력하세요.</b> 계약 시작일·종료일을 입력하면 1개월 미만(일급제)/1개월 이상(월급제)과 휴가 구간이 자동 판정됩니다.</div>';
+      else {
+        var lvl = c.months >= 3 ? 'ok' : 'warn';
+        periodNote.innerHTML = '<div class="banner ' + lvl + '" id="sub-period-banner"><b>계약기간 약 ' + c.months + '개월(' + c.totalDays + '일)</b> — ' + (c.payMode === 'daily' ? '1개월 미만 <b>일급제</b>' : '1개월 이상 <b>월급제</b>(기본급 2유형)') + ' · 휴가 구간 <b>' + c.sub.leave.colsShort[c.bucket] + '</b> · 주 ' + c.workDaysPerWeek + '일 ' + c.weeklyHours + '시간 · ' + (c.openRecruitRequired ? '3개월 이상 → <b>공개경쟁채용 필수</b>' : '3개월 미만 → 공개채용 생략 가능(원칙은 공개채용)') + '</div>';
+      }
+    }
+    renderSubValidation(c);
+    renderSubScore(c);
+    renderSubPay(c);
+    renderSubLeave(c);
+    renderSubAgency(c);
+    renderSubPreview(c);
+  }
+
+  function substituteFieldChange(field, val, isInput) {
+    var s = S.substitute;
+    if (field.indexOf('agents.') === 0) {
+      var p = field.split('.');
+      var idx = parseInt(p[1], 10);
+      while (s.agents.length <= idx) s.agents.push({ pos: '', name: '', start: '', end: '', duty: '' });
+      s.agents[idx][p[2]] = val;
+      return;
+    }
+    if (field.indexOf('interview.') === 0) {
+      var id = field.split('.')[1];
+      if (!s.interview) s.interview = {};
+      s.interview[id] = val === '' ? '' : Number(val);
+      renderSubstitute();
+      return;
+    }
+    if (['count', 'docPassRatio', 'gapDays', 'prevServiceMonths', 'applicantAge', 'qualScore', 'careerMonths', 'dailyWage', 'dailyDays', 'dailyWeeks', 'basePay', 'serviceYears', 'famDep', 'famChild3', 'otHours', 'nightHours', 'holHours', 'holOtHours', 'unusedLeaveDays', 'agPersons'].indexOf(field) >= 0) {
+      s[field] = (val === '' || val == null) ? '' : Number(val);
+    } else {
+      s[field] = val;
+    }
+    if (SUB_TO_SCHOOL[field]) setSchoolField(SUB_TO_SCHOOL[field], val, 'substitute');
+    if (field === 'famChild1' || field === 'famChild2') s[field] = (val === true || val === 'true');
+    if (field === 'agPersons') {
+      var n = Math.max(1, Math.min(5, Math.floor(Number(val) || 1)));
+      while (s.agents.length < n) s.agents.push({ pos: '', name: '', start: s.agStart, end: s.agEnd, duty: '' });
+      subRenderAgents();
+    }
+    if (field === 'agStart' || field === 'agEnd') {
+      /* 대행자 기간을 비워 둔 행은 대행 시작/종료일을 따라가게 한다 */
+      subRenderAgents();
+    }
+    renderSubstitute();
+  }
+
+  function bindSubstituteEvents() {
+    var panel = el('tab-substitute');
+    if (!panel) return;
+    function handle(tg) {
+      var f = tg.getAttribute && tg.getAttribute('data-subf');
+      if (!f) return false;
+      substituteFieldChange(f, readInput(tg));
+      return true;
+    }
+    panel.addEventListener('change', function (ev) {
+      var tg = ev.target;
+      if (!tg || !tg.getAttribute) return;
+      if (tg.hasAttribute('data-sub-form')) {
+        var k = tg.getAttribute('data-sub-form');
+        if (!S.substitute.formSel) S.substitute.formSel = {};
+        S.substitute.formSel[k] = !!tg.checked;
+        return;
+      }
+      if (tg.tagName === 'INPUT' && (tg.type === 'text' || tg.type === 'number')) return;
+      if (tg.tagName === 'TEXTAREA') return;
+      handle(tg);
+    });
+    panel.addEventListener('input', function (ev) {
+      var tg = ev.target;
+      if (!tg || !tg.getAttribute) return;
+      if (tg.tagName === 'SELECT' || tg.type === 'checkbox' || tg.type === 'date' || tg.type === 'time') return;
+      handle(tg);
+    });
+    panel.addEventListener('click', function (ev) {
+      var tg = ev.target.closest ? ev.target.closest('button') : null;
+      if (!tg) return;
+      var s = S.substitute;
+      if (tg.hasAttribute('data-sub-doc-view')) {
+        s.docView = tg.getAttribute('data-sub-doc-view');
+        renderSubPreview(lastSubCalc);
+        return;
+      }
+      switch (tg.id) {
+        case 'sub-print': {
+          var model = subModelFor(s.docView || 'notice');
+          lastSubModels[s.docView || 'notice'] = model;
+          el('print-root').innerHTML = DOC.modelToSheetHtml(model);
+          window.print();
+          break;
+        }
+        case 'sub-dl-doc': dlSubstitute('doc'); break;
+        case 'sub-dl-docx': dlSubstitute('docx'); break;
+        case 'sub-dl-hwpx': dlSubstitute('hwpx'); break;
+        case 'sub-copy-draft': subCopyText(); break;
+        case 'sub-batch-print': subBatchPrint(); break;
+        case 'sub-batch-hwpx': subBatchZip('hwpx'); break;
+        case 'sub-batch-docx': subBatchZip('docx'); break;
+        default: break;
+      }
+    });
+  }
+
+  function subFileBase() {
+    var s = S.substitute;
+    var names = { notice: '지방공무원대체인력_채용공고문', contract: '지방공무원대체인력_표준근로계약서', appoint: '업무대행공무원_지정', release: '업무대행공무원_지정해제', payreq: '업무대행공무원_수당지급요청' };
+    if (names[s.docView]) return names[s.docView];
+    var label = s.docView;
+    D.SUBSTITUTE.forms.forEach(function (f) { if (f.key === s.docView) label = f.label.replace(/\s+/g, '_'); });
+    return '대체인력_' + label;
+  }
+  function subCurrentModel() {
+    var s = S.substitute;
+    var view = s.docView || 'notice';
+    if (!lastSubModels[view]) lastSubModels[view] = subModelFor(view);
+    return lastSubModels[view];
+  }
+  function dlSubstitute(kind) {
+    var model = subCurrentModel();
+    var base = subFileBase();
+    try {
+      if (kind === 'doc') { downloadText(base + '.doc', DOC.modelToDocFile(model, base), 'application/msword'); toast('Word(.doc) 파일을 내려받았습니다.'); }
+      else if (kind === 'docx') { downloadU8(base + '.docx', DOC.modelToDocxU8(model), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'); toast('워드(.docx) 파일을 내려받았습니다.'); }
+      else if (kind === 'hwpx') { downloadU8(base + '.hwpx', DOC.modelToHwpxU8(model), 'application/hwp+zip'); toast('한글(.hwpx) 파일을 내려받았습니다.'); }
+    } catch (e) {
+      console.error(e);
+      toast('파일 생성 중 문제가 생겼습니다: ' + e.message, 'err');
+    }
+  }
+  function subCopyText() {
+    var model = subCurrentModel();
+    var text = DOC.modelToPlainText(model);
+    copyText(text).then(function (ok) {
+      toast(ok ? '문서 본문을 복사했습니다. 기안문·공고문에 붙여 넣으세요.' : '복사에 실패했습니다. 미리보기에서 직접 선택해 복사하세요.', ok ? '' : 'err');
+    });
+  }
+  function subSelectedForms() {
+    var s = S.substitute, out = [];
+    D.SUBSTITUTE.forms.forEach(function (f) { if (s.formSel && s.formSel[f.key]) out.push(f); });
+    return out;
+  }
+  function subBatchPrint() {
+    var s = S.substitute, forms = subSelectedForms();
+    if (!forms.length) { toast('인쇄할 서식을 하나 이상 선택하세요.', 'err'); return; }
+    var html = forms.map(function (f) {
+      return '<div class="doc-sheet nb-batch-sheet" data-sub-sheet="' + f.key + '">' + DOC.modelToHtmlInner(DOC.buildSubForm(f.key, s)) + '</div>';
+    }).join('\n');
+    el('print-root').innerHTML = html;
+    window.print();
+  }
+  function subBatchZip(kind) {
+    var s = S.substitute, forms = subSelectedForms();
+    if (!forms.length) { toast('내려받을 서식을 하나 이상 선택하세요.', 'err'); return; }
+    try {
+      var files = [], manifest = ['순번\t서식\t파일명'];
+      forms.forEach(function (f, i) {
+        var label = f.label.replace(/\s+/g, '_');
+        var fname = label + '.' + kind;
+        var model = DOC.buildSubForm(f.key, s);
+        var u8 = kind === 'hwpx' ? DOC.modelToHwpxU8(model) : DOC.modelToDocxU8(model);
+        files.push({ name: fname, data: u8 });
+        manifest.push([i + 1, f.label, fname].join('\t'));
+      });
+      files.unshift({ name: '00_파일목록.txt', data: new TextEncoder().encode('\uFEFF' + manifest.join('\r\n')) });
+      var zip = DOC.zipStore(files);
+      downloadU8('대체인력_서식_' + forms.length + '종_' + kind + '.zip', zip, 'application/zip');
+      toast(kind === 'hwpx' ? '한글(.hwpx) ZIP을 내려받았습니다.' : '워드(.docx) ZIP을 내려받았습니다.');
+    } catch (e) {
+      console.error(e);
+      toast('ZIP 생성 중 문제가 생겼습니다: ' + e.message, 'err');
+    }
+  }
+
+  /* =====================================================================
      초기화
      ===================================================================== */
   function switchTab(tab) {
@@ -3145,19 +3860,23 @@
     el('tab-staff').classList.toggle('hidden', tab !== 'staff');
     var nbPanel = el('tab-neulbom');
     if (nbPanel) nbPanel.classList.toggle('hidden', tab !== 'neulbom');
-    try { history.replaceState(null, '', tab === 'staff' ? '#staff' : tab === 'neulbom' ? '#neulbom' : '#teacher'); } catch (e) { /* ignore */ }
+    var subPanel = el('tab-substitute');
+    if (subPanel) subPanel.classList.toggle('hidden', tab !== 'substitute');
+    try { history.replaceState(null, '', tab === 'staff' ? '#staff' : tab === 'neulbom' ? '#neulbom' : tab === 'substitute' ? '#substitute' : '#teacher'); } catch (e) { /* ignore */ }
   }
 
   function init() {
     S.teacher = defaultTeacher();
     S.staff = defaultStaff();
     S.neulbom = defaultNeulbom();
+    S.substitute = defaultSubstitute();
     loadInstitution();
     loadSchoolInfo();
 
     el('tab-teacher').innerHTML = teacherShellHtml();
     el('tab-staff').innerHTML = staffShellHtml();
     el('tab-neulbom').innerHTML = neulbomShellHtml();
+    el('tab-substitute').innerHTML = substituteShellHtml();
 
     /* 읍면동 옵션 */
     var areaSel = el('cls-area');
@@ -3176,16 +3895,19 @@
     bindTeacherEvents();
     bindStaffEvents();
     bindNeulbomEvents();
+    bindSubstituteEvents();
+    subRenderAgents();
 
     qsa('.main-tab').forEach(function (b) {
       b.addEventListener('click', function () { switchTab(b.getAttribute('data-tab')); });
     });
-    switchTab(location.hash === '#staff' ? 'staff' : location.hash === '#neulbom' ? 'neulbom' : 'teacher');
+    switchTab(location.hash === '#staff' ? 'staff' : location.hash === '#neulbom' ? 'neulbom' : location.hash === '#substitute' ? 'substitute' : 'teacher');
 
     refreshTeacher({ rebuildBasic: true });
     renderAllowList();
     refreshStaff({});
     renderNeulbomSummary();
+    renderSubstitute();
 
     /* 인쇄 후 정리 */
     window.addEventListener('afterprint', function () { /* print-root는 화면에서 숨김 상태 유지 */ });

@@ -229,7 +229,7 @@ window.GWHiringData = (function () {
 
   /* ---------- 탭2 공정수당 · 적정임금 (2026. 12. 지급 요령, 행정국 학교지원과) ---------- */
   var FAIR = {
-    basis: '교육공무직 공정수당 및 적정임금 등 지급 요령(강원특별자치도교육청, 2026. 12., 행정국 학교지원과) · 「공공부문 비정규직 처우개선 가이드라인」',
+    basis: '교육공무직 공정수당 및 적정임금 등 세부 지급 요령(강원특별자치도교육청 학교지원과-14484, 2026. 12. 16.) · 「공공부문 비정규직 처우개선 가이드라인」',
     // 2027년 공정수당 지급표(1주 40시간 기준, 천원)
     allowanceTable: [
       { min: 0, max: 2, label: '~2개월 미만', amount: 382000 },
@@ -382,6 +382,147 @@ window.GWHiringData = (function () {
     kindLabels: { personal: '개인 위탁강사(사업소득 3.3%)', company: '업체(기관) 위수탁' }
   };
 
+  /* ---------- 탭4 일반직 지방공무원 대체인력 (2026. 12. 배포 · 2027. 1. 1. 시행) ---------- */
+  var SUBSTITUTE = {
+    basis: '일반직 지방공무원 대체인력 채용 및 인건비 지원 기준(강원특별자치도교육청, 2026. 12. 배포, 2027. 1. 1. 시행)',
+    replaces: '총무과-26792(2020. 9. 2.) 「지방공무원 결원 시 업무처리 계획」',
+    detailPayRule: '교육공무직 공정수당 및 적정임금 등 세부 지급 요령(학교지원과-14484, 2026. 12. 16.)',
+    fairRuleShort: '「교육공무직 공정수당 및 적정임금 등 세부 지급 요령」(학교지원과-14484, 2026. 12. 16.)',
+    effective: '2027-01-01',
+    rules: {
+      openRecruitMinMonths: 3,   // 3개월 이상 인력 채용은 반드시 공개채용
+      gapMinDays: 14,            // 2주 이상 연속 결원 (조리·운전직렬은 1일 이상)
+      gapMinDaysCookDriver: 1,
+      maxYears: 2,               // 동일 기관 내 계속근로기간 2년 초과 불가
+      ageMin: 18,
+      ageSenior: 55,             // 만 55세 이상 고령자 예외
+      docQual: 25, docCareer: 25, interview: 50, interviewPassRatio: 0.5,
+      adjustRange: 5,            // 기본 배점 기준 ±5점 범위 조정 가능
+      gapMax: 10,                // 1차·2차 점수차 10점 범위 초과 불가
+      monthlyHours: 209,         // 전일제 월 임금 산정시간
+      weeklyHours: 40
+    },
+    jobSeries: [
+      { key: '교육행정', label: '교육행정(일반행정)' },
+      { key: '사서', label: '사서' },
+      { key: '시설', label: '시설(건축·기계·전기)' },
+      { key: '조리', label: '조리' },
+      { key: '운전', label: '운전' },
+      { key: '기타', label: '기타(직접 입력)' }
+    ],
+    careerTable: [
+      { min: 36, label: '36월 이상', pts: 25 },
+      { min: 30, label: '30월 이상 ~ 36월 미만', pts: 22 },
+      { min: 24, label: '24월 이상 ~ 30월 미만', pts: 19 },
+      { min: 18, label: '18월 이상 ~ 24월 미만', pts: 16 },
+      { min: 12, label: '12월 이상 ~ 18월 미만', pts: 13 },
+      { min: 6, label: '6월 이상 ~ 12월 미만', pts: 10 },
+      { min: 0, label: '6월 미만', pts: 7 }
+    ],
+    qualGrades: [
+      { key: 'best', label: '최우수', range: '25~21점', min: 21, max: 25 },
+      { key: 'good', label: '우수', range: '20~16점', min: 16, max: 20 },
+      { key: 'norm', label: '보통', range: '15~11점', min: 11, max: 15 },
+      { key: 'low', label: '미흡', range: '10~0점', min: 0, max: 10 }
+    ],
+    interviewItems: [
+      { id: 'job', label: '업무전문성', max: 10 },
+      { id: 'person', label: '인성태도', max: 10 },
+      { id: 'growth', label: '발전가능성', max: 10 },
+      { id: 'speak', label: '의사발표력', max: 10 },
+      { id: 'etc', label: '△△능력(기관 자율 항목)', max: 10 }
+    ],
+    leave: {
+      cols: ['1개월 미만', '1개월 이상 ~ 3개월 미만', '3개월 이상 ~ 6개월 미만', '6개월 이상 ~ 9개월 미만', '9개월 이상 ~ 1년 미만', '1년'],
+      colsShort: ['1개월 미만', '1~3개월', '3~6개월', '6~9개월', '9~12개월', '1년'],
+      sicknessAnnualDays: 60,
+      rows: [
+        { id: 'sick', label: '병가', values: ['미부여', '월할', '월할', '월할', '월할', '월할'], note: '유급병가 연 60일(근무월수에 따라 월할 부여)' },
+        { id: 'army', label: '입영동행휴가', values: ['미부여', '1일', '1일', '1일', '1일', '1일'], note: '' },
+        { id: 'study', label: '학습휴가', values: ['미부여', '1일', '2일', '3일', '4일', '5일'], note: '' },
+        { id: 'child', label: '자녀돌봄휴가', values: ['미부여', '1일', '1일', '2일', '2일', '2일'], note: '' },
+        { id: 'event', label: '경조사휴가', values: ['미부여', '조례', '조례', '조례', '조례', '조례'], note: '「강원특별자치도교육감 소속 지방공무원 복무 조례」 [별표3] 경조사별 휴가일수표' }
+      ],
+      notes: [
+        '연도 내 계약이 연장된 경우 당초 계약 시작일부터 연장된 계약 종료 예정일까지를 계약기간으로 함(2027.1.1.~2027.6.30. 계약 후 2027.12.31.까지 연장한 경우 기타휴가 산출을 위한 계약기간: 1년).',
+        '연도를 넘어 계약을 연장한 경우, 다음 연도의 기타휴가는 1월 1일부터 계약 종료 예정일까지로 산출함.',
+        '기타유급휴가의 부여일수는 위 표를 따르되, 휴가사유·증빙방법·복무처리는 「교육공무직원 업무편람」을 따름.',
+        '병가 연간 누계가 6일을 초과하는 경우 「의료법」 제17조에 따른 진단서 징구 철저.'
+      ]
+    },
+    pay: {
+      familySpouse: 40000, familyDep: 20000, child1: 50000, child2: 80000, child3: 120000,
+      servicePerYear: 41000, serviceMaxYears: 24,
+      mealMonthly: 160000,
+      holidayOnce: 1072250, holidayAnnual: 2144500,
+      riskMonthly: 70000,
+      base2Default: 2174500,
+      base2Note: '기본급 2유형 참고값(2026년 보수 기준): 세부 지급 요령의 2유형 최저임금 해당 항목 총액 2,334,500원(기본급+정액급식비)에서 정액급식비 160,000원을 뺀 금액입니다. 실제 적용 시 「교육공무직원 임금지급기준」의 기본급 2유형 금액을 입력하세요.',
+      adequateHourly2027: 12626,
+      adequateMonthly2027: 2638830,
+      overtimeNote: '연장·야간근로수당은 통상임금의 50% 가산, 휴일근로수당은 통상임금의 50% 가산(단, 8시간 초과분은 100% 가산). 기관(학교)별 자체예산으로 지급.',
+      dailyNote: '「교육비특별회계 예산편성기본지침」 주요경비 예산편성기준 — 일용직인건비 단가 적용(주휴수당 적용 대상은 주휴수당 지급). 단기대체 운전원(자격증 소지자 가산) 1개월 미만 계약 시 시중노임 단가 적용 가능.',
+      noAllowanceNote: '계약기간 1개월 미만은 수당을 지급하지 않음(단, 근무시간 외 근로 수당은 계약기간과 관계없이 지급).',
+      taxNote: '4대보험 가입(본인부담금은 보수에서 공제). 사회보험료 기관부담금은 실소요액.',
+      payDayNote: '임금 지급일: 매월 말일(계약기간 1개월 미만일 경우 채용 기관에서 별도로 정할 수 있음).',
+      annualBonusNote: '정기상여금 지급요건: 2027. 1. 1. 현재 근로계약 관계에 있고, 소정근로시간이 주 15시간 이상이며, 근로계약기간이 1년 이상인 지방공무원 대체인력으로 정기상여금 산정기간(기관 1.1.~12.31. / 학교 3.1.~2월 말, 전년도 기준) 근무자.',
+      serviceNote: '근속수당은 지방공무원 대체인력 근무 경력에 한하여 인정(1년 미만 0원, 1년 이상 41,000원, 급간 41,000원, 상한 24년).',
+      holidayNote: '명절휴가비 연 2,144,500원(1,072,250원×2회) — 지급기준일(설날·추석) 현재 재직 중인 자 대상.'
+    },
+    retirement: {
+      minYears: 1,
+      dbRule: 'DB형: 계속근로 1년에 대한 평균임금(또는 통상임금) 30일분',
+      dcRule: 'DC형: 매년 지급받는 임금총액의 1/12 <권장>',
+      note: '지급대상: 1년 이상 근로한 일반직 지방공무원 대체인력. 연도별 적립액을 대체인력 인건비(퇴직금) 신청 후 적립, 퇴직확정 시 퇴직금 지급(퇴직 후 14일 이내).'
+    },
+    agency: {
+      monthly: 200000,
+      maxPersons: 5,
+      legalBasis: '「지방공무원 임용령」 제38조의16(휴직자 등의 업무를 대행하는 공무원)',
+      reasons: [
+        { key: 'parental', label: '육아휴직', period: '전 기간', minDays: 0, maxMonths: null },
+        { key: 'other', label: '육아휴직 외 휴직', period: '6개월 미만', minDays: 0, maxMonths: 6 },
+        { key: 'sick', label: '30일 이상 연속된 병가·휴가(유산휴가·사산휴가 한정)', period: '6개월 미만', minDays: 30, maxMonths: 6 },
+        { key: 'disaster', label: '재난·재해대응을 위한 30일 이상 연속된 출장·파견', period: '6개월 미만', minDays: 30, maxMonths: 6 }
+      ],
+      noPayWarn: '결원발생에 따라 대체인력을 채용하는 경우 업무대행수당을 지급하지 않음',
+      note: '월 20만원. 같은 업무를 대행하는 공무원이 여러 명 지정된 경우 지급액을 업무 대행 지정 인원으로 나누어 각각 지급(1인 지정이 원칙, 여러 명인 경우 5인 이내).'
+    },
+    firstRoundDocs: [
+      '응시원서 1부 [서식1]',
+      '자기소개서 1부 [서식2]',
+      '자격증 사본 1부(소지자에 한함)',
+      '경력증명서 1부(경력이 있는 자에 한함)',
+      '최종학력증명서 1부(자기소개서에 관련 내용을 기재한 경우에 한함)',
+      '개인정보 수집·이용 동의서 1부 [서식3]',
+      '채용서류 반환 청구서 1부(희망자에 한함) [서식9]'
+    ],
+    finalDocs: [
+      '신분증 사본 1부',
+      '보안서약서 1부 [서식8]',
+      '성범죄 경력 및 아동학대 관련 범죄 전력 조회 동의서 1부 [서식6]',
+      '장애인 학대 관련 범죄경력 조회 동의서 1부 [서식7]',
+      '가족채용제한 여부 확인서 1부 [서식4]',
+      '부패방지권익위법상 비위면직자등 취업제한 관련 체크리스트 1부 [서식5]',
+      '채용건강검진 대체 통보서 1부(흉부 x-선 항목이 없거나 결과 누락 시 결핵검사 결과서 추가)',
+      '건강진단결과서(구 보건증) 1부(조리직렬 대체 근로자에 한함)',
+      '주민등록등본 또는 가족관계증명서 1부(가족수당 지급 대상자에 한함)',
+      '급여 통장 사본 1부'
+    ],
+    forms: [
+      { key: 'form1', label: '서식1 응시원서' },
+      { key: 'form2', label: '서식2 자기소개서' },
+      { key: 'form3', label: '서식3 개인정보 수집·이용 동의서' },
+      { key: 'form4', label: '서식4 가족채용제한 여부 확인서' },
+      { key: 'form5', label: '서식5 비위면직자 취업제한 체크리스트' },
+      { key: 'form6', label: '서식6 성범죄·아동학대 전력 조회 동의서' },
+      { key: 'form7', label: '서식7 장애인학대 관련 범죄경력 조회 동의서' },
+      { key: 'form8', label: '서식8 보안서약서' },
+      { key: 'form9', label: '서식9 채용서류 반환청구서' },
+      { key: 'form9_1', label: '서식9-1 채용서류 반환 안내' }
+    ]
+  };
+
   return {
     GRADES: GRADES, BOGYEOL_RATE: BOGYEOL_RATE, SPECIAL_RANGE: SPECIAL_RANGE,
     REGIONS: REGIONS, SCHOOL_LEVELS: SCHOOL_LEVELS,
@@ -389,6 +530,6 @@ window.GWHiringData = (function () {
     TEACHER_SCHEDULE_OFFSETS: TEACHER_SCHEDULE_OFFSETS,
     TEACHER_CHECKLIST: TEACHER_CHECKLIST,
     STAFF_GROUPS: STAFF_GROUPS, STAFF_TEXT: STAFF_TEXT, STAFF_RULES: STAFF_RULES,
-    PRESCREEN: PRESCREEN, FAIR: FAIR, NEULBOM: NEULBOM
+    PRESCREEN: PRESCREEN, FAIR: FAIR, NEULBOM: NEULBOM, SUBSTITUTE: SUBSTITUTE
   };
 })();
