@@ -2712,7 +2712,7 @@
       '  <div class="doc-toolbar">' +
       '    <div class="seg" role="tablist" aria-label="늘봄 문서 선택">' +
       '      <button type="button" class="seg-btn active" data-nb-doc-view="contract">위수탁 계약서</button>' +
-      '      <button type="button" class="seg-btn" data-nb-doc-view="pledge">서약서·동의서(안내)</button>' +
+      '      <button type="button" class="seg-btn" data-nb-doc-view="pledge">서약서·동의서(안내) · 4장</button>' +
       '      <button type="button" class="seg-btn" data-nb-doc-view="pay">강사료 산출·지급 내역서</button>' +
       '      <button type="button" class="seg-btn" data-nb-doc-view="notice">2027 채용공고문(안)</button>' +
       '      <button type="button" class="seg-btn" data-nb-doc-view="eval">서류·면접 평가표</button>' +
@@ -2736,13 +2736,15 @@
     lastNeulbomCalc = c;
     lastNeulbomModels.contract = DOC.buildNeulbomContract(n, c);
     lastNeulbomModels.pledge = DOC.buildNeulbomPledge(n, c);
+    lastNeulbomModels.pledgeParts = DOC.buildNeulbomPledgeParts(n, c);
     lastNeulbomModels.pay = DOC.buildNeulbomPay(n, c);
     lastNeulbomModels.notice = DOC.buildNeulbomNotice(n, c);
     lastNeulbomModels.eval = DOC.buildNeulbomEval(n, c);
     var box = el('nb-doc-preview');
     if (box) {
       var model = n.docView === 'pledge' ? lastNeulbomModels.pledge : n.docView === 'pay' ? lastNeulbomModels.pay : n.docView === 'notice' ? lastNeulbomModels.notice : n.docView === 'eval' ? lastNeulbomModels.eval : lastNeulbomModels.contract;
-      box.innerHTML = DOC.modelToSheetHtml(model);
+      /* 서약서·동의서는 서식 1~4를 각각 한 장씩 따로 펼쳐 보여 준다 */
+      box.innerHTML = n.docView === 'pledge' ? DOC.modelsToSheetsHtml(lastNeulbomModels.pledgeParts) : DOC.modelToSheetHtml(model);
     }
     qsa('#tab-neulbom [data-nb-doc-view]').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-nb-doc-view') === n.docView);
@@ -2800,7 +2802,7 @@
     renderNeulbomPreview();
   }
   var lastNeulbomCalc = null;
-  var lastNeulbomModels = { contract: [], pledge: [], pay: [], notice: [], eval: [] };
+  var lastNeulbomModels = { contract: [], pledge: [], pledgeParts: [], pay: [], notice: [], eval: [] };
 
   /* =====================================================================
      탭3 — 엑셀 일괄 등록 · 전체 서류 출력
@@ -2846,7 +2848,7 @@
       '    <h3>③ 내보낼 서식 선택</h3>' +
       '    <div class="nb-batch-outforms">' +
       '      <label class="check-line-block"><input type="checkbox" data-nb-out="contract" checked><span><b>위수탁 계약서</b><small>개인위탁 서식 85 / 업체 서식 113 — 개인·업체 유형에 맞게 자동 생성</small></span></label>' +
-      '      <label class="check-line-block"><input type="checkbox" data-nb-out="pledge" checked><span><b>서약서·청렴·중립성 서약서</b><small>성범죄·아동학대 전력 조회 동의서 + 청렴 서약서 + 교육의 중립성 준수 서약서 + 개인정보 동의 안내</small></span></label>' +
+      '      <label class="check-line-block"><input type="checkbox" data-nb-out="pledge" checked><span><b>서약서·청렴·중립성 서약서</b><small>성범죄·아동학대 전력 조회 동의서 + 청렴 서약서 + 교육의 중립성 준수 서약서 + 개인정보 동의 안내 (서식별 A4 1장씩 4장)</small></span></label>' +
       '      <label class="check-line-block"><input type="checkbox" data-nb-out="pay" checked><span><b>강사료 산출·지급 내역서</b><small>3.3% 원천징수(소득세 3% + 지방소득세) 계산표</small></span></label>' +
       '    </div>' +
       '    <div class="btn-row nb-batch-actions">' +
@@ -3076,6 +3078,13 @@
     idxs.forEach(function (ri, si) {
       var inf = nbBatchInfo(NB_BATCH.rows[ri]);
       forms.forEach(function (k) {
+        if (k === 'pledge') {
+          /* 서약서·동의서는 서식 4종을 각각 별도 A4 한 장(강사당 4장)으로 */
+          DOC.buildNeulbomPledgeParts(inf.n, inf.c).forEach(function (pm, pi) {
+            html.push('<div class="doc-sheet nb-batch-sheet" data-nb-sheet="' + (si + 1) + '" data-nb-sheet-kind="pledge" data-nb-sheet-name="' + esc(inf.name) + '" data-nb-sheet-part="' + (pi + 1) + '">' + DOC.modelToHtmlInner(pm) + '</div>');
+          });
+          return;
+        }
         var model = nbBatchBuildModel(k, inf.n, inf.c);
         html.push('<div class="doc-sheet nb-batch-sheet" data-nb-sheet="' + (si + 1) + '" data-nb-sheet-kind="' + k + '" data-nb-sheet-name="' + esc(inf.name) + '">' + DOC.modelToHtmlInner(model) + '</div>');
       });
@@ -3216,7 +3225,11 @@
       }
       switch (tg.id) {
         case 'nb-print': {
-          var model = n.docView === 'pledge' ? lastNeulbomModels.pledge : n.docView === 'pay' ? lastNeulbomModels.pay : n.docView === 'notice' ? lastNeulbomModels.notice : n.docView === 'eval' ? lastNeulbomModels.eval : lastNeulbomModels.contract;
+          if (n.docView === 'pledge') {
+            printRootHtml(DOC.modelsToSheetsHtml(lastNeulbomModels.pledgeParts));
+            break;
+          }
+          var model = n.docView === 'pay' ? lastNeulbomModels.pay : n.docView === 'notice' ? lastNeulbomModels.notice : n.docView === 'eval' ? lastNeulbomModels.eval : lastNeulbomModels.contract;
           printRootHtml(DOC.modelToSheetHtml(model));
           break;
         }

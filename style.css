@@ -322,8 +322,10 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   font-family: "Batang", "바탕", "AppleMyungjo", "NanumMyeongjo", serif;
   font-size: 13px; line-height: 1.6;
 }
-.doc-title { text-align: center; font-size: 24px; letter-spacing: 4px; margin: 0 0 4px; font-weight: 700; color: #0f1b2a; }
-.doc-sub { text-align: center; font-size: 12px; color: #3a4552; margin: 0 0 14px; }
+.doc-title { text-align: center; font-size: 24px; letter-spacing: 4px; margin: 0 0 4px; font-weight: 700; color: #0f1b2a; word-break: keep-all; }
+/* 서식 여러 장을 한꺼번에 미리볼 때: 장 사이 간격으로 A4 한 장씩 나뉘는 것을 보여 준다 */
+.preview-frame .doc-sheet + .doc-sheet { margin-top: 16px; }
+.doc-sub { text-align: center; font-size: 12px; color: #3a4552; margin: 0 0 14px; word-break: keep-all; }
 .doc-h2 { font-size: 15px; font-weight: 700; margin: 16px 0 4px; padding-bottom: 3px; border-bottom: 1.5px solid #7d8794; color: #141f2c; }
 .doc-p { margin: 3px 0; text-align: justify; }
 .doc-small { font-size: 11.5px; color: #4f5a66; margin: 6px 0 0; line-height: 1.55; }
@@ -499,8 +501,8 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 }
 /* 측정 중에는 최소 높이를 빼고 내용만의 높이를 잰다 */
 #print-root .doc-sheet.pf.pf-one.pf-meas { min-height: 0 !important; }
-#print-root .doc-sheet.pf .doc-title { font-size: 2.08em; letter-spacing: 0.16em; margin: 0 0 0.18em; }
-#print-root .doc-sheet.pf .doc-sub { font-size: 0.93em; margin: 0 0 0.95em; }
+#print-root .doc-sheet.pf .doc-title { font-size: 2.08em; letter-spacing: 0.16em; margin: 0 0 0.18em; word-break: keep-all; }
+#print-root .doc-sheet.pf .doc-sub { font-size: 0.93em; margin: 0 0 0.95em; word-break: keep-all; }
 #print-root .doc-sheet.pf .doc-h2 { font-size: 1.16em; margin: 1.15em 0 0.32em; padding-bottom: 0.22em; }
 #print-root .doc-sheet.pf .doc-p { margin: 0.3em 0; }
 #print-root .doc-sheet.pf .doc-small { font-size: 0.82em; margin: 0.72em 0 0; line-height: 1.5; }
@@ -519,6 +521,9 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   #print-root { display: block !important; }
   /* 한 장 서류는 쪽이 갈라지지 않게 */
   #print-root .doc-sheet.pf.pf-one { break-inside: avoid; page-break-inside: avoid; }
+  /* 시트(.doc-sheet)가 여러 장이면 시트마다 새 쪽에서 시작(서약서 1~4 각 A4 1장) */
+  #print-root .doc-sheet.pf { break-after: page; page-break-after: always; }
+  #print-root .doc-sheet.pf:last-child { break-after: auto; page-break-after: auto; }
   /* 표: 머리글 줄 반복 · 행/칸 잘림 방지 · 제목은 표와 함께 */
   #print-root .doc-sheet.pf .doc-table thead { display: table-header-group; }
   #print-root .doc-sheet.pf .doc-table tr,

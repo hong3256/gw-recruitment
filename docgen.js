@@ -266,6 +266,10 @@
     return '<div class="doc-sheet">' + modelToHtmlInner(model) + '</div>';
   }
 
+  function modelsToSheetsHtml(models) {
+    return (models || []).map(function (m) { return modelToSheetHtml(m); }).join('\n');
+  }
+
   /* ============================ 문서 모델 → .doc (Word HTML) ============================ */
   function modelToDocFile(model, fileName) {
     var css =
@@ -1380,14 +1384,17 @@
     return m;
   }
 
-  function buildNeulbomPledge(n, c) {
+  /* 탭3 서약서·동의서 — 서식 4종(① 성범죄 경력 및 아동학대관련범죄 전력 조회 동의서
+     ② 청렴 서약서 ③ 교육의 중립성 준수 서약서 ④ 개인정보 수집·이용·제공 동의 안내)의 본문.
+     · buildNeulbomPledge — 네 서식을 한 문서로 이은 모델(.doc/.docx/.hwpx 내려받기용, 기존과 동일)
+     · buildNeulbomPledgeParts — 서식별 A4 한 장씩 인쇄·미리보기용 모델 4개 */
+  function neulbomPledgeSections(n, c) {
     c = c || neulbomCalc(n);
-    var m = [];
-    m.push({ t: 'sub', text: '강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 86·87·91·92 기준' });
-    m.push({ t: 'title', text: '늘봄학교 외부강사 서약 및 동의서(안내)' });
-    m.push({ t: 'h2', text: '1. 성범죄 경력 및 아동학대관련범죄 전력 조회 동의서' });
-    m.push({ t: 'p', text: '아동·청소년의 성보호에 관한 법률 시행규칙 [별지 제10호의2서식] · 별책 서식 92' });
-    m.push({
+    var secs = [];
+
+    var b1 = [];
+    b1.push({ t: 'p', text: '아동·청소년의 성보호에 관한 법률 시행규칙 [별지 제10호의2서식] · 별책 서식 92' });
+    b1.push({
       t: 'table', widths: [30, 70], rowLabel: true, rows: [
         ['성명(외국인은 영문)', c.tName],
         ['생년월일', c.tBirth],
@@ -1395,41 +1402,73 @@
         ['연락처(휴대전화 등)', c.tPhone || '서명 시 기재']
       ]
     });
-    m.push({ t: 'p', text: '본인은 ' + c.org + '(시설)의 취업자등으로서 「아동·청소년의 성보호에 관한 법률」 제56조, 같은 법 시행령 제25조 및 같은 법 시행규칙 제8조제3항에 따른 성범죄 경력 조회와 「아동복지법」 제29조의3 및 같은 법 시행령 제26조의5에 따른 아동학대관련범죄 전력의 통합 조회에 동의합니다.' });
-    m.push({ t: 'right', text: fmtK(c.signDate) || '년      월      일' });
-    m.push({ t: 'right', text: '동의자: ' + c.tName + '  (서명 또는 인)' });
-    m.push({ t: 'center', text: '경찰서장 귀하' });
-    m.push({ t: 'small', text: '유의사항 — 1. 개인정보 수집항목: 성명, 주민등록번호(외국인의 경우 외국인등록번호 및 국적) 2. 개인정보 제공에 동의하지 않을 권리가 있으나, 동의 거부 시에는 취업에 제한을 받을 수 있습니다. 3. 수집된 개인정보는 성범죄 경력 조회, 아동학대관련범죄 전력 조회 등을 위하여 사용됩니다.' });
+    b1.push({ t: 'p', text: '본인은 ' + c.org + '(시설)의 취업자등으로서 「아동·청소년의 성보호에 관한 법률」 제56조, 같은 법 시행령 제25조 및 같은 법 시행규칙 제8조제3항에 따른 성범죄 경력 조회와 「아동복지법」 제29조의3 및 같은 법 시행령 제26조의5에 따른 아동학대관련범죄 전력의 통합 조회에 동의합니다.' });
+    b1.push({ t: 'right', text: fmtK(c.signDate) || '년      월      일' });
+    b1.push({ t: 'right', text: '동의자: ' + c.tName + '  (서명 또는 인)' });
+    b1.push({ t: 'center', text: '경찰서장 귀하' });
+    b1.push({ t: 'small', text: '유의사항 — 1. 개인정보 수집항목: 성명, 주민등록번호(외국인의 경우 외국인등록번호 및 국적) 2. 개인정보 제공에 동의하지 않을 권리가 있으나, 동의 거부 시에는 취업에 제한을 받을 수 있습니다. 3. 수집된 개인정보는 성범죄 경력 조회, 아동학대관련범죄 전력 조회 등을 위하여 사용됩니다.' });
+    secs.push({ no: 1, name: '성범죄 경력 및 아동학대관련범죄 전력 조회 동의서', qualifier: '', blocks: b1 });
 
-    m.push({ t: 'h2', text: '2. 청렴 서약서 (2027 서식 6 · 개인위탁강사용)' });
-    m.push({ t: 'p', text: '개인위탁 외부강사 ' + c.tName + '은(는) ' + c.org + '의 돌봄·방과후 프로그램의 계약에 있어 다음 사항을 준수할 것을 서약합니다.' });
-    m.push({ t: 'p', text: '1. 공정한 직무수행을 방해하는 알선·청탁을 통하여 계약과 관련된 특정 정보의 제공 요구 등 일체의 불공정한 행위를 않겠습니다.' });
-    m.push({ t: 'p', text: '2. 계약체결 및 계약이행 과정에서 관계담당자에게 직·간접적으로 금품·향응 등(친인척 등에 대한 부정한 취업 제공 포함)에 부당한 이익을 제공하지 않겠습니다.' });
-    m.push({ t: 'p', text: '3. 업무상 취득한 비밀을 준수하고 보안관계 규정 및 지침을 성실히 수행하겠습니다.' });
-    m.push({ t: 'p', text: '4. 반부패, 청렴 실천 사항을 위반하거나, 업무상 취득한 개인정보 및 비밀을 누설할 때에는 관계 법규에 따라 처벌을 받는 것에 이의를 제기하지 않겠습니다.' });
-    m.push({ t: 'right', text: fmtK(c.signDate) || '년      월      일' });
-    m.push({ t: 'right', text: '서약자: ' + c.tName + '  (인)' });
-    m.push({ t: 'center', text: c.org + ' ' + c.headTitle + ' 귀하' });
+    var b2 = [];
+    b2.push({ t: 'p', text: '개인위탁 외부강사 ' + c.tName + '은(는) ' + c.org + '의 돌봄·방과후 프로그램의 계약에 있어 다음 사항을 준수할 것을 서약합니다.' });
+    b2.push({ t: 'p', text: '1. 공정한 직무수행을 방해하는 알선·청탁을 통하여 계약과 관련된 특정 정보의 제공 요구 등 일체의 불공정한 행위를 않겠습니다.' });
+    b2.push({ t: 'p', text: '2. 계약체결 및 계약이행 과정에서 관계담당자에게 직·간접적으로 금품·향응 등(친인척 등에 대한 부정한 취업 제공 포함)에 부당한 이익을 제공하지 않겠습니다.' });
+    b2.push({ t: 'p', text: '3. 업무상 취득한 비밀을 준수하고 보안관계 규정 및 지침을 성실히 수행하겠습니다.' });
+    b2.push({ t: 'p', text: '4. 반부패, 청렴 실천 사항을 위반하거나, 업무상 취득한 개인정보 및 비밀을 누설할 때에는 관계 법규에 따라 처벌을 받는 것에 이의를 제기하지 않겠습니다.' });
+    b2.push({ t: 'right', text: fmtK(c.signDate) || '년      월      일' });
+    b2.push({ t: 'right', text: '서약자: ' + c.tName + '  (인)' });
+    b2.push({ t: 'center', text: c.org + ' ' + c.headTitle + ' 귀하' });
+    secs.push({ no: 2, name: '청렴 서약서', qualifier: '2027 서식 6 · 개인위탁강사용', blocks: b2 });
 
-    m.push({ t: 'h2', text: '3. 교육의 중립성 준수 서약서 (2027 서식 7)' });
-    m.push({ t: 'p', text: '본인은 방과후강사로 활동하면서 대한민국헌법과 교육기본법, 돌봄·방과후 운영 방침 등에서 정하고 있는 교육의 중립성을 다음과 같이 준수할 것을 서약합니다.' });
-    m.push({ t: 'p', text: '1. 정치적·파당적 또는 개인적 편견을 전파하거나 강요하지 않겠습니다.' });
-    m.push({ t: 'p', text: '2. 특정 종교 및 신앙을 전파하거나 강요하지 않겠습니다.' });
-    m.push({ t: 'p', text: '3. 성별, 종교, 장애, 가정환경 등 그 어떠한 사유로도 학생에게 부당한 대우를 하지 않겠습니다.' });
-    m.push({ t: 'p', text: '4. 위반 사실이 확인될 경우 학교와의 계약에 기초가 되는 신뢰관계를 무너뜨린 행위에 해당하고, 이에 따른 불이익을 감수하겠습니다.' });
-    m.push({ t: 'right', text: fmtK(c.signDate) || '년      월      일' });
-    m.push({ t: 'right', text: '서약자: ' + c.tName + '  (인)' });
-    m.push({ t: 'center', text: c.org + ' ' + c.headTitle + ' 귀하' });
+    var b3 = [];
+    b3.push({ t: 'p', text: '본인은 방과후강사로 활동하면서 대한민국헌법과 교육기본법, 돌봄·방과후 운영 방침 등에서 정하고 있는 교육의 중립성을 다음과 같이 준수할 것을 서약합니다.' });
+    b3.push({ t: 'p', text: '1. 정치적·파당적 또는 개인적 편견을 전파하거나 강요하지 않겠습니다.' });
+    b3.push({ t: 'p', text: '2. 특정 종교 및 신앙을 전파하거나 강요하지 않겠습니다.' });
+    b3.push({ t: 'p', text: '3. 성별, 종교, 장애, 가정환경 등 그 어떠한 사유로도 학생에게 부당한 대우를 하지 않겠습니다.' });
+    b3.push({ t: 'p', text: '4. 위반 사실이 확인될 경우 학교와의 계약에 기초가 되는 신뢰관계를 무너뜨린 행위에 해당하고, 이에 따른 불이익을 감수하겠습니다.' });
+    b3.push({ t: 'right', text: fmtK(c.signDate) || '년      월      일' });
+    b3.push({ t: 'right', text: '서약자: ' + c.tName + '  (인)' });
+    b3.push({ t: 'center', text: c.org + ' ' + c.headTitle + ' 귀하' });
+    secs.push({ no: 3, name: '교육의 중립성 준수 서약서', qualifier: '2027 서식 7', blocks: b3 });
 
-    m.push({ t: 'h2', text: '4. 개인정보 수집·이용·제공 동의 안내 (서식 91)' });
-    m.push({ t: 'p', text: '① 수집·이용 목적: 개인위탁 계약 및 강사 관리, 프로그램 운영 및 생활 모습 안내, 늘봄학교 운영에 활용' });
-    m.push({ t: 'p', text: '② 수집 항목: 성명, 성별, 생년월일, 주소, 연락처(집·휴대전화), 전자우편, 학력, 경력, 자격 사항, 수상경력, 교육활동 관련 영상자료(사진·동영상)' });
-    m.push({ t: 'p', text: '③ 이용 및 보유기간: 현재 ~ 계약 종료일(' + (c.end ? fmtK(c.end) : '○○○○. ○. ○.') + ')' });
-    m.push({ t: 'p', text: '④ 개인정보의 제3자 제공: 제공받는 자 — 학교 늘봄학교 수강생 및 학부모 / 목적 — 수강 관련 연락 / 항목 — 성명, 성별, 생년월일, 주소, 연락처, 전자우편, 학력, 경력, 자격 사항, 수상경력, 교육활동 관련 영상자료 / 보유기간 — 현재 ~ 계약 종료일' });
-    m.push({ t: 'p', text: '⑤ 강사료 지급 관리: 거래처 등록, 강사비 지급, 세금신고, 보험 — 성명, 주민등록번호(서명 시 자필 기재), 계좌번호 / 보유기간 — 현재 ~ 계약 종료일' });
-    m.push({ t: 'p', text: '⑥ 개인정보 수집 동의를 거부할 수 있으며, 동의 거부 시 늘봄학교 강사 선발 및 운영·강사료 지급에 불이익을 받을 수 있습니다.' });
-    m.push({ t: 'small', text: '별책 서식 91(개인정보 동의서) 원문에 “2025 서식으로 교체” 표시가 있으므로 실제 사용 시 교육청의 최신 서식을 함께 확인하십시오. 이 문서는 입력값으로 생성한 초안이며 주민등록번호 입력란은 제공하지 않습니다(서명 시 자필 기재).' });
+    var b4 = [];
+    b4.push({ t: 'p', text: '① 수집·이용 목적: 개인위탁 계약 및 강사 관리, 프로그램 운영 및 생활 모습 안내, 늘봄학교 운영에 활용' });
+    b4.push({ t: 'p', text: '② 수집 항목: 성명, 성별, 생년월일, 주소, 연락처(집·휴대전화), 전자우편, 학력, 경력, 자격 사항, 수상경력, 교육활동 관련 영상자료(사진·동영상)' });
+    b4.push({ t: 'p', text: '③ 이용 및 보유기간: 현재 ~ 계약 종료일(' + (c.end ? fmtK(c.end) : '○○○○. ○. ○.') + ')' });
+    b4.push({ t: 'p', text: '④ 개인정보의 제3자 제공: 제공받는 자 — 학교 늘봄학교 수강생 및 학부모 / 목적 — 수강 관련 연락 / 항목 — 성명, 성별, 생년월일, 주소, 연락처, 전자우편, 학력, 경력, 자격 사항, 수상경력, 교육활동 관련 영상자료 / 보유기간 — 현재 ~ 계약 종료일' });
+    b4.push({ t: 'p', text: '⑤ 강사료 지급 관리: 거래처 등록, 강사비 지급, 세금신고, 보험 — 성명, 주민등록번호(서명 시 자필 기재), 계좌번호 / 보유기간 — 현재 ~ 계약 종료일' });
+    b4.push({ t: 'p', text: '⑥ 개인정보 수집 동의를 거부할 수 있으며, 동의 거부 시 늘봄학교 강사 선발 및 운영·강사료 지급에 불이익을 받을 수 있습니다.' });
+    b4.push({ t: 'small', text: '별책 서식 91(개인정보 동의서) 원문에 “2025 서식으로 교체” 표시가 있으므로 실제 사용 시 교육청의 최신 서식을 함께 확인하십시오. 이 문서는 입력값으로 생성한 초안이며 주민등록번호 입력란은 제공하지 않습니다(서명 시 자필 기재).' });
+    secs.push({ no: 4, name: '개인정보 수집·이용·제공 동의 안내', qualifier: '서식 91', blocks: b4 });
+
+    return secs;
+  }
+
+  function buildNeulbomPledge(n, c) {
+    c = c || neulbomCalc(n);
+    var secs = neulbomPledgeSections(n, c);
+    var m = [];
+    m.push({ t: 'sub', text: '강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 86·87·91·92 기준' });
+    m.push({ t: 'title', text: '늘봄학교 외부강사 서약 및 동의서(안내)' });
+    secs.forEach(function (s) {
+      m.push({ t: 'h2', text: s.no + '. ' + s.name + (s.qualifier ? ' (' + s.qualifier + ')' : '') });
+      s.blocks.forEach(function (b) { m.push(b); });
+    });
     return m;
+  }
+
+  /* 서식별로 따로 떼어 A4 한 장씩 인쇄·미리보기 — 각 모델이 독립된 .doc-sheet 가 된다 */
+  function buildNeulbomPledgeParts(n, c) {
+    c = c || neulbomCalc(n);
+    var secs = neulbomPledgeSections(n, c);
+    return secs.map(function (s) {
+      var m = [];
+      m.push({ t: 'sub', text: '강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 86·87·91·92 기준 · 늘봄학교 외부강사 서약 및 동의서(안내) ' + s.no + '/' + secs.length });
+      m.push({ t: 'title', text: s.name });
+      if (s.qualifier) m.push({ t: 'sub', text: '(' + s.qualifier + ')' });
+      s.blocks.forEach(function (b) { m.push(b); });
+      return m;
+    });
   }
 
   function buildNeulbomPay(n, c) {
@@ -2840,7 +2879,7 @@
   /* ============================ 공개 API ============================ */
   window.GWDoc = {
     escHtml: escHtml, escXml: escXml,
-    modelToSheetHtml: modelToSheetHtml, modelToHtmlInner: modelToHtmlInner,
+    modelToSheetHtml: modelToSheetHtml, modelsToSheetsHtml: modelsToSheetsHtml, modelToHtmlInner: modelToHtmlInner,
     modelToDocFile: modelToDocFile, modelToDocxU8: modelToDocxU8, modelToHwpxU8: modelToHwpxU8,
     modelToPlainText: modelToPlainText, modelToAoa: modelToAoa, buildXlsxU8: buildXlsxU8,
     buildXlsxSheetsU8: buildXlsxSheetsU8,
@@ -2854,7 +2893,7 @@
     buildStaffPlan: buildStaffPlan, buildStaffNotice: buildStaffNotice, buildStaffDraft: buildStaffDraft,
     staffContractInfo: staffContractInfo, buildStaffContract: buildStaffContract, buildPanelPledge: buildPanelPledge,
     buildDisqualConfirm: buildDisqualConfirm, buildExclusionCheck: buildExclusionCheck,
-    neulbomCalc: neulbomCalc, buildNeulbomContract: buildNeulbomContract, buildNeulbomPledge: buildNeulbomPledge, buildNeulbomPay: buildNeulbomPay,
+    neulbomCalc: neulbomCalc, buildNeulbomContract: buildNeulbomContract, buildNeulbomPledge: buildNeulbomPledge, buildNeulbomPledgeParts: buildNeulbomPledgeParts, buildNeulbomPay: buildNeulbomPay,
     buildNeulbomNotice: buildNeulbomNotice, buildNeulbomEval: buildNeulbomEval,
     fairStaffCalc: fairStaffCalc, buildFairGuide: buildFairGuide, workDayCount: workDayCount,
     substituteCalc: substituteCalc, buildSubNotice: buildSubNotice, buildSubContract: buildSubContract,
