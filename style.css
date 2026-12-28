@@ -73,6 +73,14 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   white-space: nowrap;
 }
 .hd-badge.local { background: #e8f7ee; color: #145c2c; border-color: #b9e2c8; font-weight: 700; }
+.hd-badge.disclaimer { background: #fff4d2; color: #714800; border-color: #e3c06a; font-weight: 800; white-space: normal; }
+.foot-disclaimer { display: inline-block; background: #fff4d2; color: #714800; border: 1px solid #e3c06a; border-radius: 10px; padding: 6px 12px; font-weight: 700; }
+
+/* 적용 연도·기준 배지 */
+.year-badge-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; }
+.year-badge { display: inline-flex; align-items: center; font-size: 12px; font-weight: 700; line-height: 1.45; padding: 3px 10px; border-radius: 999px; background: #eef3fa; color: #16365c; border: 1px solid #c5d6ec; }
+.year-badge.y2026 { background: #fff4d2; color: #714800; border-color: #e3c06a; }
+.year-badge.y2027 { background: #e9f6ee; color: #145c2c; border-color: #b9e2c8; }
 
 .main-tabs {
   position: sticky; top: 0; z-index: 40;

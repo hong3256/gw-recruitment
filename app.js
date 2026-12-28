@@ -14,7 +14,7 @@
 
   var LS_KEY = 'gwhub.institution.v1';
   var SCHOOL_LS_KEY = 'gwhub.school.v1';
-  /* 공통 학교정보(세 탭 공유 · localStorage 자동 저장). 근로자·강사 개인정보는 여기에 넣지 않는다. */
+  /* 공통 학교정보(6개 탭 공유 · localStorage 자동 저장). 근로자·강사 개인정보는 여기에 넣지 않는다. */
   var SCHOOL_FIELDS = ['schoolName', 'schoolAddress', 'schoolPhone', 'headTitle'];
   var schoolInfo = { schoolName: '', schoolAddress: '', schoolPhone: '', headTitle: '' };
   var TEACHER_TO_SCHOOL = { schoolName: 'schoolName', schoolAddress: 'schoolAddress', schoolPhone: 'schoolPhone', headTitle: 'headTitle' };
@@ -328,7 +328,7 @@
     var y0 = String(start).slice(0, 4);
     return {
       start: start, end: end,
-      level: '초등학교', city: '춘천시', area: '동면', schoolName: '만천초등학교',
+      level: '초등학교', city: '춘천시', area: '동면', schoolName: '',
       mode: 'hourly', subject: '', schoolAddress: '', schoolPhone: '',
       hourlyRate: 32000, rateManual: false, special: false,
       dailyRate: 130000, dailyManual: false,
@@ -348,7 +348,12 @@
       checklist: {},
       empName: '', empBirth: '', bank: '', acct: '', payDay: '매월 17일',
       signDate: start, headTitle: '학교장',
-      docView: 'contract'
+      docView: 'contract',
+      /* 채용계약서(공식 hwpx 양식) 조항 입력 — 세션에만 보관하고 localStorage에는 저장하지 않는다 */
+      contractForm: 'auto', empAddr: '', reasonPerson: '', hireReason: '',
+      reasonStart: '', reasonEnd: '', reasonPeriod: '', lawClause: '', lawReasonNote: '',
+      resignNoticeDays: '', annualLeaveDays: '', sickDays: '',
+      extStart: '', extEnd: '', extReason: '', extActualDays: '', reasonBlock: ''
     };
   }
 
@@ -373,7 +378,7 @@
     }
     var firstJob = D.STAFF_GROUPS['무기계약직종'][0];
     return {
-      org: '만천초등학교', headTitle: '학교장', reception: '만천초등학교 행정실', noticeNo: '2026-01', orgAddr: '',
+      org: '', headTitle: '학교장', reception: '', noticeNo: '2027-01', orgAddr: '',
       phone: '', email: '', reserveRate: 20, wageYear: 2026, basis: D.STAFF_TEXT.basisDefault,
       jobGroup: '무기계약직종', job: firstJob.name, count: 1, reason: '',
       hireKind: 'general', examType: 'general', foreignCheck: false, panelCheck: false,
@@ -389,7 +394,7 @@
   }
 
   /* =====================================================================
-     공통 학교정보 — localStorage 자동 저장 · 탭 1·2·3 동기화
+     공통 학교정보 — localStorage 자동 저장 · 6개 탭 동기화
      저장 대상: 학교명 · 학교 주소 · 학교 전화 · 기관장 직위
      (근로자·강사 성명·생년월일·주소·연락처 등 개인정보는 저장하지 않는다)
      ===================================================================== */
@@ -418,7 +423,7 @@
     try { localStorage.setItem(SCHOOL_LS_KEY, JSON.stringify(schoolInfo)); return true; } catch (e) { return false; }
   }
 
-  /* 메모리 상태(세 탭)에 공통 학교정보를 반영 */
+  /* 메모리 상태(6개 탭)에 공통 학교정보를 반영 */
   function applySchoolInfo(info) {
     if (!info) return;
     var T = S.teacher, s = S.staff, n = S.neulbom, u = S.substitute, sc = s && s.sc, pr = S.payroll;
@@ -427,8 +432,9 @@
       if (s) {
         var oldOrg = s.org || '';
         s.org = newOrg;
-        /* 접수처가 기관명 기본값('<기관명> 행정실')이면 함께 따라가게 */
-        if (!String(s.reception || '').trim() || s.reception === oldOrg + ' 행정실') s.reception = newOrg + ' 행정실';
+        /* 접수처가 기관명 기본값('<기관명> 행정실')이면 함께 따라가게 — 빈 학교명이면 빈칸 유지 */
+        if (!newOrg) { if (s.reception === oldOrg + ' 행정실') s.reception = ''; }
+        else if (!String(s.reception || '').trim() || s.reception === oldOrg + ' 행정실') s.reception = newOrg + ' 행정실';
       }
       if (T) T.schoolName = newOrg;
       if (n) n.org = newOrg;
@@ -460,7 +466,7 @@
     }
   }
 
-  /* 세 탭의 같은 칸(입력칸) 값을 맞춘다 */
+  /* 6개 탭의 같은 칸(입력칸) 값을 맞춘다 */
   function syncSchoolInputs(field, val) {
     var list = field ? [field] : SCHOOL_FIELDS;
     list.forEach(function (k) {
@@ -860,6 +866,7 @@
     var weekLabels = ['월', '화', '수', '목', '금', '토', '일'];
     var ST = D.TEACHER_2027_STATUS || {};
     return '' +
+      '<div class="year-badge-row" id="tb-year-badges"><span class="year-badge y2026">적용 연도: 2026년 기준</span><span class="year-badge">계약제교원 운영 지침 2026. 3. 1. 시행본 · 2027 지침 미게시</span><span class="year-badge">봉급표: 2026년 기준(2027년 봉급표는 입법예고·공포 전)</span></div>' +
       '<div class="card" id="t-status-2027">' +
       '  <h2><span class="step-no">📌</span>2027년 봉급표 · 지침 적용 현황</h2>' +
       '  <div class="banner info" id="t-status-pay"><b>' + esc(ST.payTitle || '2027년 공무원보수규정 [별표 11] — 공포 전') + '</b><br>' + esc(ST.pay || '') + '</div>' +
@@ -875,7 +882,7 @@
       '    <label class="field req"><span>학교급</span><select id="cls-level" data-tf="level">' + levelOpts + '</select></label>' +
       '    <label class="field req"><span>근무지역 (시·군)</span><select id="cls-city" data-tf="city">' + cityOpts + '</select></label>' +
       '    <label class="field req"><span>읍·면·동</span><select id="cls-area" data-tf="area"></select></label>' +
-      '    <label class="field req"><span>학교명 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" id="cls-school" data-tf="schoolName" value="' + esc(T.schoolName) + '" placeholder="예: 만천초등학교"></label>' +
+      '    <label class="field req"><span>학교명 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" id="cls-school" data-tf="schoolName" value="' + esc(T.schoolName) + '" placeholder="예: ○○초등학교"></label>' +
       '    <label class="field req"><span>수업 형태</span><select id="cls-mode" data-tf="mode">' +
       '      <option value="hourly"' + (T.mode === 'hourly' ? ' selected' : '') + '>시간 단위 (몇 시간씩)</option>' +
       '      <option value="daily"' + (T.mode === 'daily' ? ' selected' : '') + '>전일(종일) 근무</option></select></label>' +
@@ -1020,7 +1027,7 @@
       '<div class="subpanel hidden" data-sub="docs" id="t-panel-docs">' +
       '  <div class="card">' +
       '    <h2><span class="step-no">5</span>계약서 · 급여명세서</h2>' +
-      '    <p class="hint">근로자 성명·생년월일·은행·계좌는 문서 미리보기·출력에만 쓰이며 <b>저장하지 않습니다.</b> 학교명·학교 주소·학교 전화·기관장 직위는 <b>브라우저에 자동 저장되어</b> 탭 1·2·3에 함께 쓰입니다. 주민등록번호는 입력칸이 없고, 서명 시 자필로 기재합니다.</p>' +
+      '    <p class="hint">근로자 성명·생년월일·은행·계좌는 문서 미리보기·출력에만 쓰이며 <b>저장하지 않습니다.</b> 학교명·학교 주소·학교 전화·기관장 직위는 <b>브라우저에 자동 저장되어</b> 6개 탭에 함께 쓰입니다. 주민등록번호는 입력칸이 없고, 서명 시 자필로 기재합니다.</p>' +
       '    <div class="form-grid cols-4">' +
       '      <label class="field opt"><span>근로자 성명</span><input type="text" data-tf="empName" value="' + esc(T.empName) + '" placeholder="예: 홍길동"></label>' +
       '      <label class="field opt"><span>생년월일</span><input type="date" data-tf="empBirth" value="' + esc(T.empBirth) + '"></label>' +
@@ -1032,6 +1039,35 @@
       '      <label class="field opt"><span>발급일·서명일</span><input type="date" data-tf="signDate" value="' + esc(T.signDate) + '"></label>' +
       '      <label class="field opt"><span>기관장 직위 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-tf="headTitle" value="' + esc(T.headTitle) + '" placeholder="학교장"></label>' +
       '    </div>' +
+      '    <details class="salary-details" id="t-contract-opt" open>' +
+      '      <summary>📄 채용계약서 서식 · 조항 입력 (기간제교원 제1~16조 / 강사 제1~14조 — 공식 양식 반영, 입력값은 저장되지 않음)</summary>' +
+      '      <div class="form-grid cols-4" style="margin-top:8px">' +
+      '        <label class="field opt"><span>계약서 종류 (채용구분)</span><select id="t-contract-form" data-tf="contractForm">' +
+      '          <option value="auto"' + (T.contractForm === 'auto' ? ' selected' : '') + '>자동 (기간제교원 / 시간제·전일제 강사)</option>' +
+      '          <option value="contract"' + (T.contractForm === 'contract' ? ' selected' : '') + '>기간제교원 채용계약서 (제1~16조)</option>' +
+      '          <option value="hourly"' + (T.contractForm === 'hourly' ? ' selected' : '') + '>① 시간제 강사 채용계약서 (제1~14조)</option>' +
+      '          <option value="daily"' + (T.contractForm === 'daily' ? ' selected' : '') + '>② 전일제 강사 채용계약서 (제1~14조)</option>' +
+      '          <option value="dailyExt"' + (T.contractForm === 'dailyExt' ? ' selected' : '') + '>③ 전일제 강사 (연장) 채용계약서 (제1~14조)</option>' +
+      '        </select></label>' +
+      '        <label class="field opt span-2"><span>근로자 주소 (저장하지 않음)</span><input type="text" data-tf="empAddr" value="' + esc(T.empAddr) + '" placeholder="예: 강원특별자치도 ○○시 ○○로 00"></label>' +
+      '        <label class="field opt"><span>채용사유 교원 성명</span><input type="text" data-tf="reasonPerson" value="' + esc(T.reasonPerson) + '" placeholder="예: 홍길동"></label>' +
+      '        <label class="field opt"><span>채용사유 (예: 육아휴직·병가)</span><input type="text" data-tf="hireReason" value="' + esc(T.hireReason) + '" placeholder="예: 육아휴직"></label>' +
+      '        <label class="field opt"><span>채용사유 기간 시작일 (비우면 계약 시작일)</span><input type="date" data-tf="reasonStart" value="' + esc(T.reasonStart) + '"></label>' +
+      '        <label class="field opt"><span>채용사유 기간 종료일 (비우면 계약 종료일)</span><input type="date" data-tf="reasonEnd" value="' + esc(T.reasonEnd) + '"></label>' +
+      '        <label class="field opt"><span>채용사유 기간 표시 (비우면 자동)</span><input type="text" data-tf="reasonPeriod" value="' + esc(T.reasonPeriod) + '" placeholder="예: 6월간 · 30일간"></label>' +
+      '        <label class="field opt"><span>「교육공무원법」 제32조제1항제○호</span><input type="text" data-tf="lawClause" value="' + esc(T.lawClause) + '" placeholder="기간제 ○ · 강사 2"></label>' +
+      '        <label class="field opt span-2"><span>제5조 채용사유 괄호 문구 (비우면 자동)</span><input type="text" data-tf="lawReasonNote" value="' + esc(T.lawReasonNote) + '" placeholder="예: 육아휴직자 후임 보충"></label>' +
+      '        <label class="field opt"><span>사직 통보 일수 (제7조)</span><input type="text" data-tf="resignNoticeDays" value="' + esc(T.resignNoticeDays) + '" placeholder="기간제 30 · 연장 2"></label>' +
+      '        <label class="field opt"><span>연가일수 (제10조)</span><input type="text" data-tf="annualLeaveDays" value="' + esc(T.annualLeaveDays) + '" placeholder="예: 11"></label>' +
+      '        <label class="field opt"><span>병가일수 (제11조)</span><input type="text" data-tf="sickDays" value="' + esc(T.sickDays) + '" placeholder="비우면 공란"></label>' +
+      '        <label class="field opt"><span>전일제 강사 (연장) 연장 시작일</span><input type="date" data-tf="extStart" value="' + esc(T.extStart) + '"></label>' +
+      '        <label class="field opt"><span>전일제 강사 (연장) 연장 종료일</span><input type="date" data-tf="extEnd" value="' + esc(T.extEnd) + '"></label>' +
+      '        <label class="field opt"><span>연장 사유</span><input type="text" data-tf="extReason" value="' + esc(T.extReason) + '" placeholder="예: 병가 연장"></label>' +
+      '        <label class="field opt"><span>연장 실제근무일수 (비우면 자동)</span><input type="number" min="0" step="1" data-tf="extActualDays" value="' + esc(T.extActualDays) + '"></label>' +
+      '        <label class="field opt span-4"><span>채용사유 블록 직접 입력·편집 (여러 줄 가능 — 비우면 위 입력값으로 자동 생성)</span><textarea rows="3" data-tf="reasonBlock" placeholder="예: &lt;채용사유: 교원 홍길동의 육아휴직(2027. 03. 01.~2027. 06. 30., 4월간)&gt;">' + esc(T.reasonBlock || '') + '</textarea></label>' +
+      '      </div>' +
+      '      <p class="hint">‘전일제 강사 (연장)’를 고르면 제목이 <b>&lt;전일제 강사 (연장) 채용계약서&gt;</b>로 바뀌고, 제3조에 <b>(기존)</b>·<b>(연장)</b> 계약기간과 총 계약기간·실제근무일수가 반영됩니다. 근로자 성명·주소·생년월일 등 개인정보는 이 브라우저(localStorage)에 저장되지 않으며 인쇄·복사·파일 내보내기에만 사용됩니다.</p>' +
+      '    </details>' +
       '    <div class="doc-toolbar">' +
       '      <div class="seg" role="tablist" aria-label="서류 선택">' +
       '        <button type="button" class="seg-btn active" data-doc-view="contract">채용계약서</button>' +
@@ -1466,6 +1502,9 @@
       case 'insYear': T.insYear = val; break;
       case 'birthdate': T.birthdate = val; break;
       case 'empName': case 'empBirth': case 'schoolAddress': case 'schoolPhone': case 'payDay': case 'bank': case 'acct': case 'signDate': case 'headTitle':
+      case 'contractForm': case 'empAddr': case 'reasonPerson': case 'hireReason': case 'reasonStart': case 'reasonEnd': case 'reasonPeriod':
+      case 'lawClause': case 'lawReasonNote': case 'resignNoticeDays': case 'annualLeaveDays': case 'sickDays':
+      case 'extStart': case 'extEnd': case 'extReason': case 'extActualDays': case 'reasonBlock':
         T[field] = val; break;
       case 'mode': T.mode = val; break;
       case 'level': T.level = val; break;
@@ -1542,6 +1581,8 @@
         case 'lunchRate': T.lunchRate = num(tg.value); break;
         case 'taxAmount': T.taxAmount = num(tg.value); break;
         case 'empName': case 'empBirth': case 'schoolAddress': case 'schoolPhone': case 'payDay': case 'bank': case 'acct': case 'signDate': case 'headTitle': case 'schoolName': case 'subject':
+        case 'empAddr': case 'reasonPerson': case 'hireReason': case 'reasonPeriod': case 'lawClause': case 'lawReasonNote':
+        case 'resignNoticeDays': case 'annualLeaveDays': case 'sickDays': case 'extReason': case 'extActualDays': case 'reasonBlock':
           T[field] = tg.value; break;
         default:
           if (field.indexOf('rates.') === 0) T.rates[field.split('.')[1]] = num(tg.value);
@@ -1848,15 +1889,16 @@
       ['docPass', '서류전형 합격자 발표일', 'req'], ['interview', '면접일', 'req'], ['finalPass', '최종합격자 발표일', 'req'], ['hireStart', '임용(계약) 예정일', 'req']
     ];
     return '' +
+      '<div class="year-badge-row" id="sf-year-badges"><span class="year-badge y2026">적용 연도: 2026년 기준(채용 지침·보수) · 2027년 공정수당·적정임금(2027. 1. 1. 시행)</span><span class="year-badge">공정채용 지침 2026. 12. 수정</span><span class="year-badge">업무편람 2025</span></div>' +
       '<div class="card">' +
       '  <div class="card-head"><h2><span class="step-no">1</span>기관 · 기본정보</h2>' +
       '    <div class="legend"><span class="pill req-pill">노란 칸 = 꼭</span><span class="pill opt-pill">연두 칸 = 알면 넣어요</span></div></div>' +
-      '  <p class="hint">입력한 내용은 서버로 전송되지 않고 브라우저 안에서만 문서로 만들어집니다. <b>학교명·학교 주소·학교 전화(채용담당자 전화)·기관장 직위</b>는 입력하면 이 브라우저(localStorage)에 <b>자동 저장되어 탭 1·2·3에 함께 쓰입니다.</b> 나머지 기관 기본정보도 저장되며 공용 PC에서는 <b>저장값 지우기</b>를 눌러 주세요.</p>' +
+      '  <p class="hint">입력한 내용은 서버로 전송되지 않고 브라우저 안에서만 문서로 만들어집니다. <b>학교명·학교 주소·학교 전화(채용담당자 전화)·기관장 직위</b>는 입력하면 이 브라우저(localStorage)에 <b>자동 저장되어 6개 탭에 함께 쓰입니다.</b> 나머지 기관 기본정보도 저장되며 공용 PC에서는 <b>저장값 지우기</b>를 눌러 주세요.</p>' +
       '  <div class="form-grid cols-4">' +
-      '    <label class="field req"><span>기관명 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" id="s-org" data-sf="org" value="' + esc(s.org) + '" placeholder="예: 만천초등학교"></label>' +
+      '    <label class="field req"><span>기관명 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" id="s-org" data-sf="org" value="' + esc(s.org) + '" placeholder="예: ○○초등학교"></label>' +
       '    <label class="field req"><span>기관장 직위 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-sf="headTitle" value="' + esc(s.headTitle) + '" placeholder="예: 학교장"></label>' +
-      '    <label class="field req"><span>접수처</span><input type="text" data-sf="reception" value="' + esc(s.reception) + '" placeholder="예: 만천초등학교 행정실"></label>' +
-      '    <label class="field req"><span>공고번호 (제·호 빼고)</span><input type="text" data-sf="noticeNo" value="' + esc(s.noticeNo) + '" placeholder="예: 2026-01"></label>' +
+      '    <label class="field req"><span>접수처</span><input type="text" data-sf="reception" value="' + esc(s.reception) + '" placeholder="예: ○○초등학교 행정실"></label>' +
+      '    <label class="field req"><span>공고번호 (제·호 빼고)</span><input type="text" data-sf="noticeNo" value="' + esc(s.noticeNo) + '" placeholder="예: 2027-01"></label>' +
       '    <label class="field req"><span>채용담당자 전화 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-sf="phone" value="' + esc(s.phone) + '" placeholder="예: 033-000-0000"></label>' +
       '    <label class="field opt"><span>전자우편 접수 주소</span><input type="text" data-sf="email" value="' + esc(s.email) + '" placeholder="예: ****@korea.kr"></label>' +
       '    <label class="field req"><span>예비합격자 비율 (%)</span><input type="number" min="0" max="200" step="5" data-sf="reserveRate" value="' + num(s.reserveRate) + '"></label>' +
@@ -1867,7 +1909,7 @@
       '  <div class="row-inline">' +
       '    <button type="button" class="btn sm" id="s-save-inst">기관 정보 저장</button>' +
       '    <button type="button" class="btn sm danger" id="s-clear-inst">저장값 지우기</button>' +
-      '    <span id="s-save-note" class="muted">기관 정보는 이 브라우저에만 저장됩니다. (학교명·주소·전화·직위는 자동 저장·세 탭 공유)</span>' +
+      '    <span id="s-save-note" class="muted">기관 정보는 이 브라우저에만 저장됩니다. (학교명·주소·전화·직위는 자동 저장·6개 탭 공유)</span>' +
       '  </div>' +
       '</div>' +
 
@@ -2189,7 +2231,7 @@
     if (['org', 'headTitle', 'reception', 'noticeNo', 'orgAddr', 'phone', 'email', 'reserveRate', 'wageYear', 'basis'].indexOf(field) >= 0) {
       saveInstitution();
     }
-    /* 학교 공통정보(학교명·주소·전화·기관장 직위)는 세 탭에 공유되도록 저장 */
+    /* 학교 공통정보(학교명·주소·전화·기관장 직위)는 6개 탭에 공유되도록 저장 */
     if (STAFF_TO_SCHOOL[field]) setSchoolField(STAFF_TO_SCHOOL[field], s[field], 'staff');
     refreshStaff(opt);
   }
@@ -2241,7 +2283,7 @@
         renderStaffPreview();
       }
       if (field === 'org') {
-        var oldOrg = S.staff._lastOrg || '만천초등학교';
+        var oldOrg = S.staff._lastOrg || '';
         if (s.reception === oldOrg + ' 행정실') {
           s.reception = tg.value + ' 행정실';
           qsa('#tab-staff [data-sf="reception"]').forEach(function (i) { i.value = s.reception; });
@@ -2578,8 +2620,8 @@
       '    <label class="field opt"><span>소속</span><input type="text" data-scf="panelOrg" value="' + esc(sc.panelOrg) + '" placeholder="비우면 기관명"></label>' +
       '    <label class="field opt"><span>직위</span><input type="text" data-scf="panelTitle" value="' + esc(sc.panelTitle) + '" placeholder="예: 교사 / 외부위원"></label>' +
       '    <label class="field opt"><span>서약서 작성일</span><input type="date" data-scf="panelDate" value="' + esc(sc.panelDate) + '"></label>' +
-      '    <label class="field opt span-2"><span>사용자(기관) 주소 <small class="ls-badge">브라우저에 자동 저장됨 · 세 탭 공유</small></span><input type="text" data-scf="orgAddr" value="' + esc(sc.orgAddr) + '" placeholder="예: 강원특별자치도 춘천시 동면 ○○로 00"></label>' +
-      '    <label class="field opt span-2"><span>사용자(기관) 전화 <small class="ls-badge">브라우저에 자동 저장됨 · 세 탭 공유</small></span><input type="text" data-scf="orgPhone" value="' + esc(sc.orgPhone) + '" placeholder="예: 033-000-0000"></label>' +
+      '    <label class="field opt span-2"><span>사용자(기관) 주소 <small class="ls-badge">브라우저에 자동 저장됨 · 6개 탭 공유</small></span><input type="text" data-scf="orgAddr" value="' + esc(sc.orgAddr) + '" placeholder="예: 강원특별자치도 춘천시 동면 ○○로 00"></label>' +
+      '    <label class="field opt span-2"><span>사용자(기관) 전화 <small class="ls-badge">브라우저에 자동 저장됨 · 6개 탭 공유</small></span><input type="text" data-scf="orgPhone" value="' + esc(sc.orgPhone) + '" placeholder="예: 033-000-0000"></label>' +
       '  </div>' +
 
       '  <div id="sc-status"></div>' +
@@ -2815,7 +2857,7 @@
   function defaultNeulbom() {
     return {
       kind: 'personal',
-      org: '만천초등학교', headTitle: '학교장', orgAddr: '', orgPhone: '',
+      org: '', headTitle: '학교장', orgAddr: '', orgPhone: '',
       program: '', grade: '', place: '',
       days: '', time: '',
       start: '2027-03-03', end: '2028-02-15',
@@ -2886,16 +2928,17 @@
         '<span class="ci-body"><b>' + esc(c.title) + '</b><small>' + esc(c.desc) + '</small></span></label>';
     }).join('');
     return '' +
+      '<div class="year-badge-row" id="nb-year-badges"><span class="year-badge y2027">적용 연도: 2027년 기준 (2027학년도)</span><span class="year-badge">2026 늘봄학교 운영 길라잡이 · 2027 운영·채용 계획</span></div>' +
       '<div class="card">' +
       '  <div class="card-head"><h2><span class="step-no">1</span>위탁 유형 · 기관·프로그램 정보</h2>' +
       '    <div class="legend"><span class="pill req-pill">노란 칸 = 꼭</span><span class="pill opt-pill">연두 칸 = 알면 넣어요</span></div></div>' +
-      '  <p class="hint">근거: 만천초등학교 「2027학년도 돌봄·방과후 운영 계획」·「2027학년도 돌봄·방과후 개인 위탁 외부 강사 채용 계획」 · 강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 85(개인위탁 계약서)·113(업체 위탁 용역표준계약서)·86·87·91·92(서약·동의서) 기준. 입력한 내용은 서버로 전송되지 않고 <b>이 브라우저 안에서만</b> 문서로 만들어집니다. <b>학교명·학교 주소·학교 전화·기관장 직위</b>만 이 브라우저(localStorage)에 <b>자동 저장되어 탭 1·2·3에 함께 쓰이고</b>, 강사·업체 정보(2단계)는 저장하지 않습니다.</p>' +
+      '  <p class="hint">근거: 만천초등학교 「2027학년도 돌봄·방과후 운영 계획」·「2027학년도 돌봄·방과후 개인 위탁 외부 강사 채용 계획」 · 강원특별자치도교육청 「2026 늘봄학교 운영 길라잡이」 초등 별책 서식 85(개인위탁 계약서)·113(업체 위탁 용역표준계약서)·86·87·91·92(서약·동의서) 기준. 입력한 내용은 서버로 전송되지 않고 <b>이 브라우저 안에서만</b> 문서로 만들어집니다. <b>학교명·학교 주소·학교 전화·기관장 직위</b>만 이 브라우저(localStorage)에 <b>자동 저장되어 6개 탭에 함께 쓰이고</b>, 강사·업체 정보(2단계)는 저장하지 않습니다.</p>' +
       '  <div class="form-grid cols-4">' +
       '    <label class="field req"><span>위탁 유형</span><select data-nbf="kind">' +
       '      <option value="personal"' + optSelected('personal', n.kind) + '>개인 위탁강사 (사업소득 3.3%)</option>' +
       '      <option value="company"' + optSelected('company', n.kind) + '>업체(기관) 위수탁</option>' +
       '    </select></label>' +
-      '    <label class="field req span-2"><span>학교명 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-nbf="org" value="' + esc(nbf(n.org)) + '" placeholder="예: 만천초등학교"></label>' +
+      '    <label class="field req span-2"><span>학교명 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-nbf="org" value="' + esc(nbf(n.org)) + '" placeholder="예: ○○초등학교"></label>' +
       '    <label class="field req"><span>기관장 직위 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-nbf="headTitle" value="' + esc(nbf(n.headTitle)) + '" placeholder="예: 학교장"></label>' +
       '    <label class="field opt span-2"><span>학교 주소 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-nbf="orgAddr" value="' + esc(nbf(n.orgAddr)) + '" placeholder="예: 강원특별자치도 춘천시 동면 …"></label>' +
       '    <label class="field opt span-2"><span>학교 전화 <small class="ls-badge">브라우저에 자동 저장됨</small></span><input type="text" data-nbf="orgPhone" value="' + esc(nbf(n.orgPhone)) + '" placeholder="예: 033-000-0000"></label>' +
@@ -3789,7 +3832,7 @@
     var extraDocsD = U.addDays(finalPassD, 1);
     var contractDateD = U.prevBusinessDay(U.addDays(startD, -1));
     return {
-      org: '만천초등학교', headTitle: '학교장', orgAddr: '', orgPhone: '',
+      org: '', headTitle: '학교장', orgAddr: '', orgPhone: '',
       noticeNo: '2027-01', noticeDate: ns, noticeStart: ns, noticeEnd: '',
       applyStart: applyStartD, applyEnd: applyEndD, docPass: docPassD,
       interviewDate: interviewD, finalPass: finalPassD, extraDocs: extraDocsD,
@@ -3866,12 +3909,13 @@
     var agReasonOpts = SUB.agency.reasons.map(function (r) { return [r.key, r.label + ' — ' + r.period]; });
 
     return `
+      <div class="year-badge-row" id="sub-year-badges"><span class="year-badge y2027">적용 연도: 2027년 기준 (2027. 1. 1. 시행)</span><span class="year-badge">인건비 지원 기준 2026. 12. 배포 · 임금은 2026. 12. 기준</span></div>
       <div class="card">
         <div class="card-head"><h2><span class="step-no">1</span>기관 · 채용 기본정보</h2>
           <div class="legend"><span class="pill req-pill">노란 칸 = 꼭</span><span class="pill opt-pill">연두 칸 = 알면 넣어요</span></div></div>
-        <p class="hint">근거: <b>「${esc(SUB.basis)}」</b>(2027. 1. 1. 이후 공고 및 근로계약 시 적용 · 이전 계약도 인건비는 본 기준 적용 · ${esc(SUB.replaces)} 대체). 입력한 내용은 서버로 전송되지 않고 <b>이 브라우저 안에서만</b> 문서로 만들어집니다. <b>학교명·학교 주소·학교 전화·기관장 직위</b>만 이 브라우저(localStorage)에 자동 저장되어 탭 1·2·3·4에 함께 쓰이며, 응시자·대행자 성명 등 나머지는 저장하지 않습니다.</p>
+        <p class="hint">근거: <b>「${esc(SUB.basis)}」</b>(2027. 1. 1. 이후 공고 및 근로계약 시 적용 · 이전 계약도 인건비는 본 기준 적용 · ${esc(SUB.replaces)} 대체). 입력한 내용은 서버로 전송되지 않고 <b>이 브라우저 안에서만</b> 문서로 만들어집니다. <b>학교명·학교 주소·학교 전화·기관장 직위</b>만 이 브라우저(localStorage)에 자동 저장되어 6개 탭에 함께 쓰이며, 응시자·대행자 성명 등 나머지는 저장하지 않습니다.</p>
         <div class="form-grid cols-4">
-          ${subF('학교명(기관명)', 'org', { span: 2, ls: true, ph: '예: 만천초등학교' })}
+          ${subF('학교명(기관명)', 'org', { span: 2, ls: true, ph: '예: ○○초등학교' })}
           ${subF('기관장 직위', 'headTitle', { ls: true, ph: '예: 학교장' })}
           ${subF('공고번호 (제·호 빼고)', 'noticeNo', { ph: '예: 2027-01' })}
           ${subF('학교 주소', 'orgAddr', { span: 2, ls: true, opt: true, ph: '예: 강원특별자치도 춘천시 동면 …' })}
@@ -3888,7 +3932,7 @@
           ${subF('추가 서류 제출일', 'extraDocs', { type: 'date', opt: true })}
           ${subF('근로계약 체결일', 'contractDate', { type: 'date' })}
           ${subF('계약서 작성일자', 'signDate', { type: 'date' })}
-          ${subF('접수처', 'reception', { opt: true, ph: '예: 만천초등학교 행정실' })}
+          ${subF('접수처', 'reception', { opt: true, ph: '예: ○○초등학교 행정실' })}
           ${subF('수신처(교육지원청 — 예시문5)', 'eduOffice', { opt: true, span: 2, ph: '예: 강원특별자치도춘천교육지원청교육장' })}
           ${subF('팩스(서식9-1 반환 안내)', 'fax', { opt: true, ph: '예: 033-000-0000' })}
           ${subF('채용직렬', 'jobSeries', { select: seriesOpts })}
@@ -3896,7 +3940,7 @@
           ${subF('채용인원 (명)', 'count', { type: 'number', attrs: ' min="1" step="1"' })}
           ${subF('1차 서류심사 합격 배수', 'docPassRatio', { type: 'number', attrs: ' min="1" step="1"', opt: true })}
           ${subF('근무부서', 'dept', { opt: true, ph: '예: 행정실' })}
-          ${subF('근무장소', 'workplace', { opt: true, span: 2, ph: '예: 만천초등학교 행정실' })}
+          ${subF('근무장소', 'workplace', { opt: true, span: 2, ph: '예: ○○초등학교 행정실' })}
           ${subF('우대조건', 'pref', { opt: true, ph: '예: 자격증 소지자, 기관(학교) 근무 경력자' })}
           ${subF('계약 시작일', 'start', { type: 'date' })}
           ${subF('계약 종료일', 'end', { type: 'date' })}
@@ -4508,7 +4552,7 @@
      ===================================================================== */
   var PR = D.PAYROLL;
   var PAYROLL_WEEK_PRESETS = [40, 30, 25, 20, 15];
-  var PRB_FIELD_LABEL = { name: '성명', job: '직종', base: '기본급', meal: '정액급식비', family: '가족수당', duty: '직무수당', risk: '위험수당', service: '근속수당', gross: '월급여합계', net: '실수령액', incomeTax: '소득세', localTax: '지방소득세', weekly: '주 소정근로시간', fixed: '기간제 여부', note: '비고' };
+  var PRB_FIELD_LABEL = { name: '성명', job: '직종', base: '기본급', meal: '정액급식비', family: '가족수당', duty: '직무수당', risk: '위험수당', service: '근속수당', gross: '월급여합계', net: '실수령액', incomeTax: '소득세', localTax: '지방소득세', weekly: '주 소정근로시간', fixed: '기간제 여부', hireDate: '입사일', leaveDate: '퇴직일', note: '비고' };
   var PRB_OUT_COLUMNS = ['연번', '성명', '직종', '기본급', '정액급식비', '가족수당', '직무수당', '위험수당', '근속수당', '적정임금 보전액', '연장근로수당', '지급 합계', '국민연금', '건강보험', '장기요양', '고용보험', '소득세', '지방소득세', '공제 합계', '실수령액', '비고'];
   var lastPayrollCalc = null;
   var lastLeaveCalc = null;
@@ -4521,9 +4565,9 @@
     var job = findPayrollJob('교무행정사');
     return {
       sub: 'one',
-      org: '만천초등학교',
+      org: '',
       one: {
-        org: '만천초등학교', job: job.name, empType: '상시', payType: 'auto', payMonth: TODAY.slice(0, 7),
+        org: '', job: job.name, empType: '상시', payType: 'auto', payMonth: TODAY.slice(0, 7),
         basePay: job.base, weeklyHours: job.weekly, serviceYears: '', meal: PR.mealMonthly, duty: 0, risk: job.risk,
         famSpouse: false, famDep: '', famChild1: false, famChild2: false, famChild3: '',
         isFixedTerm: true, otHours: '',
@@ -4572,6 +4616,7 @@
     var jobOpts = PR.jobs.map(function (j) { return [j.name, j.name + (j.type ? ' · ' + j.type : '') + (j.total ? ' (참고 ' + commaJs(j.total) + '원)' : '')]; });
     var wkBtns = PAYROLL_WEEK_PRESETS.map(function (h) { return '<button type="button" class="btn xs" data-pr-wk="' + h + '">주 ' + h + '시간</button>'; }).join('');
     return '' +
+      '<div class="year-badge-row" id="pr-year-badges"><span class="year-badge y2026">적용 연도: 2026년 보수 기준 · 2027년 적정임금(2027. 1. 1. 시행)</span><span class="year-badge" id="pr-basis-ins">4대보험 요율: 2026/2027년 지급 연월 기준</span></div>' +
       '<div class="subtabs" id="pr-subnav">' +
       '  <button type="button" class="chip active" data-pr-sub="one">1 한 명 급여 계산</button>' +
       '  <button type="button" class="chip" data-pr-sub="batch">2 여러 명 엑셀 급여 · 나이스 대조</button>' +
@@ -4584,14 +4629,16 @@
       '    <div class="card-head"><h2><span class="step-no">5</span>교육공무직·특수운영직군 한 명 급여 계산기</h2><span class="count-badge" id="pr-one-badge"></span></div>' +
       '    <p class="hint">근거: <b>' + esc(PR.basis) + '</b>. ' + esc(PR.note2026) + ' <b>적정임금 보전은 2027. 1. 1. 시행</b>이므로 지급 연월이 2026-12 이하이면 보전액은 0원입니다. 입력한 내용은 서버·AI로 전송되지 않고 이 브라우저 안에서만 계산됩니다. <b>학교명</b>만 공통 학교정보(<code>localStorage</code> <code>gwhub.school.v1</code>)에 저장되며 직원 정보·급여액은 저장하지 않습니다.</p>' +
       '    <div class="form-grid cols-4">' +
-             prField('학교명(기관명)', 'org', { span: 2, ls: true, ph: '예: 만천초등학교' }) +
+             prField('학교명(기관명)', 'org', { span: 2, ls: true, ph: '예: ○○초등학교' }) +
              prField('직종', 'job', { select: jobOpts }) +
-             prField('임용구분', 'empType', { select: [['상시', '상시'], ['비상시', '비상시(방학 중 비근무 등)']] }) +
+             prField('임용구분', 'empType', { select: [['상시', '상시 근무(전일)'], ['비상시', '비상시 근무(방학 중 비근무 등)']] }) +
              prField('보수 유형 (기본급 참고값 프리셋)', 'payType', { select: PR.payTypes.map(function (t) { return [t.key, t.label]; }) }) +
              prField('기본급 (월, 원 — 직접 수정 가능)', 'basePay', { type: 'number', attrs: ' min="0" step="1000"' }) +
              prField('주 소정근로시간 (시간)', 'weeklyHours', { type: 'number', attrs: ' min="0" max="52" step="1"' }) +
              prField('근속연수 (년 — 근속수당 41,000원/년, 상한 24년)', 'serviceYears', { type: 'number', opt: true, attrs: ' min="0" max="30" step="1"', ph: '예: 3' }) +
              prField('지급 연월', 'payMonth', { type: 'month' }) +
+             prField('입사일 (신규채용일 — 해당 월 입사 전이면 0원)', 'hireDate', { type: 'date', opt: true }) +
+             prField('퇴직일 (마지막 근무일 — 해당 월 퇴직 후이면 0원)', 'leaveDate', { type: 'date', opt: true }) +
              prField('정액급식비 (월, 원)', 'meal', { type: 'number', attrs: ' min="0" step="1000"' }) +
              prField('직무수당 (월, 원)', 'duty', { type: 'number', opt: true, attrs: ' min="0" step="1000"' }) +
              prField('위험수당 (월, 원 — 조리직 등)', 'risk', { type: 'number', opt: true, attrs: ' min="0" step="1000"' }) +
@@ -4615,7 +4662,7 @@
       '    </div>' +
       '    <p class="hint">' + esc(PR.familyNote) + '</p>' +
       '    <div class="detail-box" id="pr-prorate-box" style="margin-top:8px">' +
-      '      <h3>일할 계산 — 비상시(방학 중 비근무) · 월 중 신규채용/퇴직 · 무급휴가·결근 <small class="muted">(상시는 그대로 두면 됩니다)</small></h3>' +
+      '      <h3>일할 계산 — 비상시(방학 중 비근무) · 월 중 신규채용/퇴직 · 무급휴가·결근 <small class="muted">(입사일·퇴직일은 위 기본 입력칸에서 입력 — 상시는 그대로 두면 됩니다)</small></h3>' +
       '      <div class="check-grid">' +
              prCheck('일할 계산 적용 (비상시를 선택하면 자동 켜짐)', 'prorate', '방학 시작·종료일 또는 방학 중 미근무일수를 넣으면 그 달의 유급 처리일수만큼 일할 계산합니다.') +
       '      </div>' +
@@ -4627,8 +4674,6 @@
              prField('해당 월 실제 근무일수 (일 — 비우면 자동)', 'workDays', { type: 'number', opt: true, attrs: ' min="0" max="31" step="1"' }) +
              prField('유급휴일수 (일)', 'paidHolidays', { type: 'number', opt: true, attrs: ' min="0" max="31" step="1"' }) +
              prField('무급휴가·결근일수 (일)', 'unpaidLeave', { type: 'number', opt: true, attrs: ' min="0" max="31" step="1"' }) +
-             prField('월 중 신규채용일 (입사일)', 'hireDate', { type: 'date', opt: true }) +
-             prField('월 중 퇴직일 (마지막 근무일)', 'leaveDate', { type: 'date', opt: true }) +
       '        </div>' +
       '        <div class="check-grid">' +
              prCheck('기본급 일할', 'prorateBase', '') +
@@ -4730,6 +4775,7 @@
     L.push('[교육공무직 급여 명세 요약 — 참고용]');
     L.push('기관(학교): ' + (S.payroll.org || pr.org || '') + (pr.payMonth ? ' · 지급 연월 ' + pr.payMonth : ''));
     L.push('직종: ' + c.job + ' (' + c.empType + ') · 주 ' + c.weeklyHours + '시간 · 월 임금 산정시간 ' + c.monthlyHours + '시간');
+    if (c.noEmployment) L.push('※ ' + c.noEmploymentMsg + ' — 지급 연월 ' + c.payMonth + ' 재직기간 없음(모든 금액 0원)');
     L.push('');
     L.push('── 지급 항목 ──');
     L.push('기본급: ' + commaJs(c.base) + '원');
@@ -4762,25 +4808,34 @@
     var c = DOC.payrollCalc(S.payroll.one);
     lastPayrollCalc = c;
     var badge = el('pr-one-badge');
-    if (badge) badge.textContent = c.job + ' · ' + c.empType + ' · 월 ' + c.monthlyHours + '시간' + (c.isFixedTerm && !c.adequatePeriodOk ? ' · 2027. 1. 1. 시행 전' : '');
+    if (badge) badge.textContent = c.job + ' · ' + c.empType + ' · 월 ' + c.monthlyHours + '시간' + (c.noEmploymentMsg ? ' · ' + c.noEmploymentMsg : '') + (c.isFixedTerm && !c.adequatePeriodOk && !c.noEmployment ? ' · 2027. 1. 1. 시행 전' : '');
     var pf = el('pr-prorate-fields');
     if (pf) pf.classList.toggle('hidden', !(c.empType === '비상시' || S.payroll.one.prorate));
     var pi = el('pr-prorate-info');
     if (pi) {
-      pi.innerHTML = c.prorate.applied
+      pi.innerHTML = c.noEmployment
+        ? '<b>' + esc(c.noEmploymentMsg) + '</b> — 해당 월(' + esc(c.payMonth) + ') 재직기간이 없어 일할 계산을 하지 않습니다(모든 지급액 0원).'
+        : (c.prorate.applied
         ? '<b>일할 계산:</b> ' + esc(c.prorate.note) + (c.prorate.vacDays ? ' · 방학·미근무 ' + c.prorate.vacDays + '일' : '') + (c.prorate.unpaidLeave ? ' · 무급휴가·결근 ' + c.prorate.unpaidLeave + '일' : '') + (c.prorate.paidHolidays ? ' · 유급휴일 ' + c.prorate.paidHolidays + '일' : '') + ' → 기본급 ' + commaJs(c.baseFull) + '원 → ' + commaJs(c.base) + '원' + (c.adequateApplicable ? ' · 적정임금 월액도 같은 비율로 일할(' + commaJs(c.adequateTarget) + '원)' : '') + ' · 통상시급은 일할 전 100% 기준 그대로 ' + commaJs(c.hourlyForOt) + '원'
-        : '일할 계산을 켜고 방학 시작·종료일(또는 미근무일수)·무급휴가·입퇴사일을 입력하면 유급 처리일수만큼 계산합니다. (상시는 끄고 그대로 두면 됩니다) — 일할 기준일수는 그 달 달력상 총일수에서 토요일을 뺀 일수입니다.';
+        : '일할 계산을 켜고 방학 시작·종료일(또는 미근무일수)·무급휴가·입퇴사일을 입력하면 유급 처리일수만큼 계산합니다. (상시는 끄고 그대로 두면 됩니다) — 일할 기준일수는 그 달 달력상 총일수에서 토요일을 뺀 일수입니다.');
     }
     var html = '';
+    if (c.noEmployment) {
+      html += '<div class="banner err" id="pr-no-employment"><b>' + esc(c.noEmploymentMsg) + '</b> — 지급 연월 ' + esc(c.payMonth) + '의 재직기간(' + esc(c.monthStart) + ' ~ ' + esc(c.monthEnd) + ')과 입사일·퇴직일이 겹치지 않습니다. 기본급·제수당·적정임금 보전액·4대보험·실수령액을 모두 <b>0원</b>으로 계산했습니다.</div>';
+    } else if (c.midMonthEmp) {
+      html += '<div class="banner info" id="pr-empdate-prorate"><b>월 중 입사·퇴직 일할 계산 적용</b> — ' + esc(c.prorate.note) + ' → 기본급 ' + commaJs(c.baseFull) + '원 → ' + commaJs(c.base) + '원' + (c.adequateApplicable ? ' · 적정임금 월액도 같은 비율로 일할(' + commaJs(c.adequateTarget) + '원)' : '') + '</div>';
+    }
     html += '<div class="summary-cards cols-2x">' +
       '<div class="sum-card pay"><span>지급 합계</span><strong id="pr-gross">' + commaJs(c.gross) + '원</strong><small>기본급 ' + commaJs(c.base) + ' + 수당 ' + commaJs(c.grossFixed - c.base) + ' + 보전 ' + commaJs(c.adequateGap) + ' + 연장 ' + commaJs(c.otPay) + '</small></div>' +
       '<div class="sum-card deduct"><span>공제 합계 (' + c.insYear + '년 요율)</span><strong id="pr-deduct">' + commaJs(c.totalDeduct) + '원</strong><small>4대보험 ' + commaJs(c.insTotal) + ' + 소득세 ' + commaJs(c.tax) + ' + 지방소득세 ' + commaJs(c.localTax) + '</small></div>' +
       '<div class="sum-card net"><span>실수령액</span><strong id="pr-net">' + commaJs(c.net) + '원</strong><small>지급 합계 − 공제 합계</small></div>' +
       '<div class="sum-card pay"><span>통상시급 (적정임금 반영)</span><strong id="pr-hourly">' + commaJs(c.hourlyForOt) + '원</strong><small>산입 월임금 ' + commaJs(c.fixedMonthly) + ' + 보전 ' + commaJs(c.adequateGap) + ' = ' + commaJs(c.ordinaryMonthly) + '원 ÷ ' + commaJs(c.monthlyHours) + '시간</small></div>' +
-      '<div class="sum-card deduct"><span>2027년 적정임금 보전액 (월)</span><strong id="pr-gap">' + (c.adequateApplicable ? commaJs(c.adequateGap) + '원' : (c.isFixedTerm && c.baseFull > 0 && !c.adequatePeriodOk ? '0원' : '해당 없음')) + '</strong><small>' + (c.adequateApplicable ? '적정임금 월 ' + commaJs(c.adequateTarget) + '원 vs 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원' : (c.isFixedTerm && c.baseFull > 0 && !c.adequatePeriodOk ? '지급 연월 ' + c.payMonth + ' — 2027. 1. 1. 시행 전(보전액 0원)' : '기간제를 체크하면 자동 계산 — 모든 기간제 대상')) + '</small></div>' +
+      '<div class="sum-card deduct"><span>2027년 적정임금 보전액 (월)</span><strong id="pr-gap">' + (c.adequateApplicable ? commaJs(c.adequateGap) + '원' : ((c.noEmployment || (c.isFixedTerm && c.baseFull > 0 && !c.adequatePeriodOk)) ? '0원' : '해당 없음')) + '</strong><small>' + (c.adequateApplicable ? '적정임금 월 ' + commaJs(c.adequateTarget) + '원 vs 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원' : (c.noEmployment ? c.noEmploymentMsg + ' — 보전액 0원' : (c.isFixedTerm && c.baseFull > 0 && !c.adequatePeriodOk ? '지급 연월 ' + c.payMonth + ' — 2027. 1. 1. 시행 전(보전액 0원)' : '기간제를 체크하면 자동 계산 — 모든 기간제 대상'))) + '</small></div>' +
       '<div class="sum-card net"><span>월 임금 산정시간</span><strong id="pr-mhours">' + commaJs(c.monthlyHours) + '시간</strong><small>주 ' + c.weeklyHours + '시간 × 209 ÷ 40 (원 미만 절사) · 특수운영직군 시간별 표 반영</small></div>' +
       '</div>';
-    if (c.isFixedTerm) {
+    if (c.noEmployment) {
+      html += '<div class="banner warn" id="pr-adequate-banner"><b>' + esc(c.noEmploymentMsg) + '</b> — 해당 월 재직기간이 없어 2027년 적정임금 보전액은 <b>0원</b>입니다.</div>';
+    } else if (c.isFixedTerm) {
       if (!c.adequatePeriodOk) html += '<div class="banner info" id="pr-adequate-banner"><b>2027. 1. 1. 시행 전(보전액 0원)</b> — 지급 연월 ' + esc(c.payMonth) + '은(는) 2027년 적정임금 시행일(2027. 1. 1.) 이전이므로 적정임금 보전액은 <b>0원</b>입니다. 지급 연월을 2027-01 이후로 바꾸면 보전액을 자동 계산합니다.</div>';
       else if (c.baseFull <= 0) html += '<div class="banner warn" id="pr-adequate-banner"><b>기본급을 입력하세요.</b> 기본급이 0원이면 적정임금 보전액을 계산하지 않습니다.</div>';
       else if (c.adequateGap > 0) html += '<div class="banner warn" id="pr-adequate-banner"><b>2027년 적정임금 보전액 ' + commaJs(c.adequateGap) + '원:</b> 적정임금 월액 ' + commaJs(c.adequateTarget) + '원(시급 12,626원 × ' + commaJs(c.monthlyHours) + '시간' + (c.prorate.applied ? ' × 일할 ' + (Math.round(c.prorate.ratio * 1000) / 10) + '%' : '') + ') − 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원(기본급 ' + commaJs(c.base) + ' + 근속수당 ' + commaJs(c.servicePay) + ' + 정액급식비 ' + commaJs(c.meal) + ' + 직무수당 ' + commaJs(c.duty) + ' + 위험수당 ' + commaJs(c.risk) + '). <b>가족수당 ' + commaJs(c.family) + '원은 산입하지 않았습니다.</b> 보전액은 통상임금에 해당합니다.</div>';
@@ -4796,7 +4851,7 @@
       '<tr><td>직무수당</td><td>직접 입력' + (c.prorate.applied && S.payroll.one.prorateAllow !== false ? ' · 일할 ' + (Math.round(c.prorate.ratio * 1000) / 10) + '%' : '') + '</td><td class="num">' + commaJs(c.duty) + '원</td></tr>' +
       '<tr><td>위험수당</td><td>조리직 등 — 직접 입력' + (c.prorate.applied && S.payroll.one.prorateAllow !== false ? ' · 일할 ' + (Math.round(c.prorate.ratio * 1000) / 10) + '%' : '') + '</td><td class="num">' + commaJs(c.risk) + '원</td></tr>' +
       '<tr><td>가족수당</td><td>배우자 ' + commaJs(c.spouse) + ' + 부양가족 ' + commaJs(c.dep) + ' + 자녀 ' + commaJs(c.ch1 + c.ch2 + c.ch3) + ' <b>(적정임금 산입 제외)</b></td><td class="num">' + commaJs(c.family) + '원</td></tr>' +
-      '<tr><td>적정임금 보전액</td><td>' + (c.adequateApplicable ? '적정임금 ' + commaJs(c.adequateTarget) + '원 − 산입 월임금 ' + commaJs(c.fixedMonthly) + '원' + (c.adequateGap ? '' : ' (이상 — 0원)') : (c.isFixedTerm && c.baseFull > 0 && !c.adequatePeriodOk ? '2027. 1. 1. 시행 전 — 보전액 0원' : (c.isFixedTerm ? '기본급 미입력 — 0원' : '기간제 아님 — 해당 없음'))) + '</td><td class="num">' + commaJs(c.adequateGap) + '원</td></tr>' +
+      '<tr><td>적정임금 보전액</td><td>' + (c.adequateApplicable ? '적정임금 ' + commaJs(c.adequateTarget) + '원 − 산입 월임금 ' + commaJs(c.fixedMonthly) + '원' + (c.adequateGap ? '' : ' (이상 — 0원)') : (c.noEmployment ? c.noEmploymentMsg + ' — 0원' : (c.isFixedTerm && c.baseFull > 0 && !c.adequatePeriodOk ? '2027. 1. 1. 시행 전 — 보전액 0원' : (c.isFixedTerm ? '기본급 미입력 — 0원' : '기간제 아님 — 해당 없음')))) + '</td><td class="num">' + commaJs(c.adequateGap) + '원</td></tr>' +
       '<tr><td>연장근로수당</td><td>' + commaJs(c.hourlyForOt) + '원(통상시급) × 1.5 × ' + c.otHours + '시간</td><td class="num">' + commaJs(c.otPay) + '원</td></tr>' +
       '<tr class="sum-row"><td colspan="2">지급 합계</td><td></td><td class="num">' + commaJs(c.gross) + '원</td></tr>' +
       '<tr><td rowspan="7">공제</td><td>국민연금</td><td>' + c.insYear + '년 ' + c.rates.pension + '% × 지급 합계 (10원 미만 절사)</td><td class="num">' + commaJs(c.ins.pension) + '원</td></tr>' +
@@ -4878,6 +4933,14 @@
     if (!isFinite(n)) n = 0;
     return neg ? -n : n;
   }
+  function payCellDate(v) {
+    if (v == null || v === '') return '';
+    if (v instanceof Date && !isNaN(v)) return U.toISO(v);
+    var s = String(v).trim();
+    var m = s.match(/^(\d{4})[.\-\/]\s*(\d{1,2})[.\-\/]\s*(\d{1,2})/);
+    if (m) return m[1] + '-' + U.pad2(Number(m[2])) + '-' + U.pad2(Number(m[3]));
+    return '';
+  }
   function payCellBool(v) {
     if (v == null || v === '') return null;
     var s = String(v).trim();
@@ -4906,6 +4969,8 @@
     if (/소정근로시간|주근무시간|주소정|근무시간/.test(t)) return 'weekly';
     if (/기간제|적정임금/.test(t)) return 'fixed';
     if (/직종|직위|직급/.test(t)) return 'job';
+    if (/입사\s*(일|일자|연월일)|임용\s*(일|일자)/.test(t)) return 'hireDate';
+    if (/퇴직\s*(일|일자|연월일)|퇴사\s*(일|일자)|퇴임\s*(일|일자)/.test(t)) return 'leaveDate';
     if (/성명|이름/.test(t)) return 'name';
     if (/비고|특이|메모/.test(t)) return 'note';
     return null;
@@ -4943,6 +5008,8 @@
         service: payCellNum(cell(ra, 'service')),
         weekly: payCellNum(cell(ra, 'weekly')),
         fixed: payCellBool(cell(ra, 'fixed')),
+        hireDate: payCellDate(cell(ra, 'hireDate')),
+        leaveDate: payCellDate(cell(ra, 'leaveDate')),
         incomeTax: payCellNum(cell(ra, 'incomeTax')),
         localTax: map.localTax != null ? payCellNum(cell(ra, 'localTax')) : '',
         hasTax: map.incomeTax != null || map.localTax != null,
@@ -4984,6 +5051,7 @@
   }
   function prbNoteOf(c) {
     var parts = [];
+    if (c.noEmploymentMsg) parts.push(c.noEmploymentMsg + ' → 0원');
     if (c.status && c.status !== '재직') parts.push(c.status);
     if (c.ratio !== 100) parts.push('일할 ' + c.ratio + '%');
     if (c.otHours > 0) parts.push('연장 ' + c.otHours + 'h');
@@ -5019,6 +5087,7 @@
     calcs.forEach(function (c) {
       var items = [];
       if (c.status && c.status !== '재직') items.push(c.status + (c.status === '신규' ? ' (신규 채용)' : ' (퇴직 처리)'));
+      if (c.noEmploymentMsg) items.push(c.noEmploymentMsg + ' — 해당 월 재직기간이 없어 지급 합계 0원');
       if (c.ratio !== 100) items.push('일할 ' + c.ratio + '%');
       if (c.otPay > 0) items.push('연장 ' + c.otHours + '시간 +' + commaJs(c.otPay) + '원 (통상시급 ' + commaJs(c.hourlyForOt) + '원 × 1.5)');
       if (c.gap > 0) items.push('적정임금 보전액 +' + commaJs(c.gap) + '원');
@@ -5036,7 +5105,7 @@
     var box = el('prb-map'); if (!box) return;
     var b = S.payroll.batch;
     if (!b.aoa || !b.headers || !b.headers.length) { box.innerHTML = ''; return; }
-    var targets = [['name', '성명 (필수)'], ['job', '직종'], ['base', '기본급'], ['meal', '정액급식비'], ['family', '가족수당'], ['duty', '직무수당'], ['risk', '위험수당'], ['service', '근속수당'], ['gross', '월급여합계(지급 합계)'], ['net', '실수령액'], ['incomeTax', '소득세'], ['localTax', '지방소득세'], ['weekly', '주 소정근로시간'], ['fixed', '기간제 여부'], ['note', '비고']];
+    var targets = [['name', '성명 (필수)'], ['job', '직종'], ['base', '기본급'], ['meal', '정액급식비'], ['family', '가족수당'], ['duty', '직무수당'], ['risk', '위험수당'], ['service', '근속수당'], ['gross', '월급여합계(지급 합계)'], ['net', '실수령액'], ['incomeTax', '소득세'], ['localTax', '지방소득세'], ['weekly', '주 소정근로시간'], ['fixed', '기간제 여부'], ['hireDate', '입사일 (신규채용일)'], ['leaveDate', '퇴직일 (마지막 근무일)'], ['note', '비고']];
     var html = '<div class="note-box" style="margin-bottom:8px"><b>열 연결</b> — 머리글에서 자동으로 찾은 열입니다. 다르면 아래에서 직접 바꾸세요(바꾸면 표가 바로 다시 만들어집니다).</div><div class="form-grid cols-4">';
     targets.forEach(function (t) {
       var cur = b.mapping[t[0]];
@@ -5077,7 +5146,7 @@
       }
     }
     calcs.forEach(function (c, i) {
-      var g = el('prb-r' + i + '-gross'); if (g) g.innerHTML = '<b>' + commaJs(c.gross) + '원</b>';
+      var g = el('prb-r' + i + '-gross'); if (g) g.innerHTML = '<b>' + commaJs(c.gross) + '원</b>' + (c.noEmploymentMsg ? ' <span style="display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:#fdecea;color:#b3261e;border:1px solid #f1b7b1">' + esc(c.noEmploymentMsg) + '</span>' : '');
       var d = el('prb-r' + i + '-diff');
       if (d) {
         if (c.srcGross == null) d.textContent = '-';
@@ -5429,7 +5498,6 @@
         start: '2027-01-01', end: '2027-06-30', weeklyHours: 40, workDays: 5,
         orgType: 'institution', exitReason: 'expire', payMode: 'hourly',
         currentHourly: 10700, currentMonthly: '', unusedDays: '',
-        priorMonths: '', priorDays: '', prevPaid: '',
         empForm: 'monthly', senior: false, hist: [], segs: []
       },
       weekly: {
@@ -5461,6 +5529,7 @@
       return '<label class="field opt"><span>' + d + '요일 (시간)</span><input type="number" min="0" max="12" step="0.5" data-wf="h' + i + '" value="' + num(S.allowance.weekly.hours[i]) + '"></label>';
     }).join('');
     return '' +
+      '<div class="year-badge-row" id="al-year-badges"><span class="year-badge y2027">적용 연도: 2027년 기준</span><span class="year-badge">2027년 최저임금 10,700원 · 적정임금 시급 12,626원</span><span class="year-badge">보수 참고값은 2026년 기준</span></div>' +
       '<div class="subtabs" id="al-subnav">' +
       '  <button type="button" class="chip active" data-al-sub="one">1 한 명 통합 계산기</button>' +
       '  <button type="button" class="chip" data-al-sub="weekly">2 주휴일·주휴수당 판정기</button>' +
@@ -5491,16 +5560,11 @@
       '    <p class="hint">현재 시급(또는 월 정액임금)은 <b>최저임금 산입 항목</b>(기본급·근속수당·정액급식비·직무수당) 기준입니다. 가족수당·정기상여금·명절휴가비·맞춤형복지비는 산입하지 않습니다. 주 15시간 미만은 초단시간으로 주휴·연차수당을 별도 계산합니다. <b>고용형태 판정:</b> ‘무기계약·1년 이상(비대상)’은 무기계약직 선택이며, 1년 이상 기간제 계약은 계약 기간(12개월 이상)으로 자동 판정합니다 — 공정수당은 비대상, 적정임금은 대상입니다. 공정수당·적정임금·초단시간 주휴수당은 <b>서로 종속되지 않게 항목별로 독립 판정</b>합니다.</p>' +
       '    <div id="al-period-note"></div>' +
       '  </div>' +
-      '  <div class="card">' +
-      '    <h2><span class="step-no">6</span>연내 합산 · 기지급 공정수당 차감 <small class="muted">(선택)</small></h2>' +
-      '    <p class="hint">동일 기관(학교)에서 연내 2회 이상 채용된 경우 연도별 근로계약 기간을 합산합니다(기관 1. 1.~12. 31., 학교 3. 1.~2월 말 — 2027회계연도 한정 2026회계연도와 걸친 경우 2027회계연도에 합산). 합산 후 남은 일은 <b>30일을 1개월로 환산</b>합니다. 이전 학교(기관)에서 이미 받은 공정수당은 차감액에 넣으세요.</p>' +
-      '    <div class="form-grid cols-4">' +
-             alField('이전 계약기간 — 개월', 'priorMonths', { opt: true, attrs: ' min="0" step="1"' }) +
-             alField('이전 계약기간 — 일', 'priorDays', { opt: true, attrs: ' min="0" step="1"' }) +
-             alField('이전 기지급 공정수당 차감액 (원)', 'prevPaid', { opt: true, attrs: ' min="0" step="1000"' }) +
-      '    </div>' +
-      '    <h3 style="margin-top:12px">이전 계약 이력 (같은 달 반복 채용 · 연내 재채용 · 동일 교육청 타교 경력 합산)</h3>' +
-      '    <p class="hint">같은 달에 여러 번 단기 채용된 경우(예: 1일 + 1일 채용, 1차 이미 지급) 이전 계약을 행으로 추가하세요. <b>1개월 미만 일할 계산</b>은 (이전 계약 합산 일수 + 이번 계약 일수)와 근로시간(일수 가중평균)으로 <b>총 공정수당을 먼저 계산한 뒤 기지급액 합계를 차감</b>합니다. <b>학교/기관명</b>을 적으면 동일 교육청 내 타교 경력도 합산합니다.</p>' +
+      '  <div class="card" id="al-prior-card">' +
+      '    <h2><span class="step-no">6</span>이전 계약 이력 · 기지급 공정수당 차감 <small class="muted">(선택 — 아래 이력 표 한 곳에만 입력)</small></h2>' +
+      '    <p class="hint">동일 기관(학교)에서 연내 2회 이상 채용된 경우 연도별 근로계약 기간을 합산합니다(기관 1. 1.~12. 31., 학교 3. 1.~2월 말 — 2027회계연도 한정 2026회계연도와 걸친 경우 2027회계연도에 합산). 합산 후 남은 일은 <b>30일을 1개월로 환산</b>합니다.</p>' +
+      '    <h3>이전 계약 이력 (같은 달 반복 채용 · 연내 재채용 · 동일 교육청 타교 경력 합산)</h3>' +
+      '    <p class="hint">같은 달에 여러 번 단기 채용된 경우(예: 1일 + 1일 채용, 1차 이미 지급) 이전 계약을 <b>아래 표의 행</b>으로 추가하세요. <b>1개월 미만 일할 계산</b>은 (이전 계약 합산 일수 + 이번 계약 일수)와 근로시간(일수 가중평균)으로 <b>총 공정수당을 먼저 계산한 뒤 기지급액 합계를 차감</b>합니다. <b>학교/기관명</b>을 적으면 동일 교육청 내 타교 경력도 합산합니다. 이전 계약기간과 기지급 공정수당은 이 표에만 입력합니다.</p>' +
       '    <div class="table-scroll"><table class="grid-table" id="al-hist-table"><thead><tr><th>학교/기관명</th><th>계약 시작일</th><th>계약 종료일</th><th>일수 (날짜 비우면)</th><th>주 소정근로시간</th><th>기지급액 (원)</th><th></th></tr></thead><tbody id="al-hist-body"></tbody></table></div>' +
       '    <div class="btn-row" style="margin-top:6px"><button type="button" class="btn sm" id="al-hist-add">＋ 이전 계약 이력 추가</button></div>' +
       '    <h3 style="margin-top:14px">계약 도중 소정근로시간 변경 (구간별 — 선택)</h3>' +
@@ -5681,7 +5745,7 @@
     if (!rows.length) { body.innerHTML = '<tr><td colspan="7" class="empty">이전 계약 이력이 없습니다 — ‘＋ 이전 계약 이력 추가’를 누르세요.</td></tr>'; return; }
     body.innerHTML = rows.map(function (h, i) {
       return '<tr>' +
-        '<td><input type="text" data-hist-row="' + i + '" data-hist-field="school" value="' + esc(h.school || '') + '" placeholder="예: 만천초등학교" style="min-width:110px"></td>' +
+        '<td><input type="text" data-hist-row="' + i + '" data-hist-field="school" value="' + esc(h.school || '') + '" placeholder="예: ○○초등학교" style="min-width:110px"></td>' +
         '<td><input type="date" data-hist-row="' + i + '" data-hist-field="start" value="' + esc(h.start || '') + '"></td>' +
         '<td><input type="date" data-hist-row="' + i + '" data-hist-field="end" value="' + esc(h.end || '') + '"></td>' +
         '<td><input type="number" class="cell-num" min="0" step="1" data-hist-row="' + i + '" data-hist-field="days" value="' + (h.days === '' || h.days == null ? '' : num(h.days)) + '"></td>' +
@@ -5730,7 +5794,7 @@
   }
   function allowanceFieldChange(field, val) {
     var a = S.allowance.one;
-    if (['weeklyHours', 'workDays', 'currentHourly', 'currentMonthly', 'unusedDays', 'priorMonths', 'priorDays', 'prevPaid'].indexOf(field) >= 0) a[field] = (val === '' || val == null) ? '' : Number(val);
+    if (['weeklyHours', 'workDays', 'currentHourly', 'currentMonthly', 'unusedDays'].indexOf(field) >= 0) a[field] = (val === '' || val == null) ? '' : Number(val);
     else if (field === 'senior') a[field] = !!val;
     else a[field] = val;
     renderAllowanceOne();

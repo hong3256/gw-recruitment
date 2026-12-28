@@ -580,80 +580,187 @@
   function safe(v, fallback) { v = (v == null ? '' : String(v)).trim(); return v || fallback || ''; }
   function orgWithHead(s) { return safe(s.org, '○○초등학교') + ' ' + safe(s.headTitle, '학교장'); }
 
-  /* ============================ 탭1: 채용계약서 ============================ */
-  function buildTeacherContract(t, calc) {
-    var type = calc.type;
+  /* ============================ 탭1: 채용계약서 (공식 hwpx 양식 반영) ============================ */
+  /* ① 기간제교원 채용계약서(제1조~제16조)  ② (시간제/전일제/전일제(연장)) 강사 채용계약서(제1조~제14조) */
+  function teacherContractForm(t, calc) {
+    var f = t.contractForm || 'auto';
+    if (['contract', 'hourly', 'daily', 'dailyExt'].indexOf(f) < 0) {
+      return calc.type === 'contract' ? 'contract' : (calc.type === 'daily' ? 'daily' : 'hourly');
+    }
+    return f;
+  }
+  function teacherRowStats(t) {
+    var rows = (t.rows || []).filter(function (r) { return r && r.date && !r.absent; });
+    var hours = rows.reduce(function (a, r) { return a + pNum(r.hours); }, 0);
+    var whs = t.weekHours || [];
+    var wd = 0, wh = 0;
+    for (var i = 0; i < 7; i++) { var h = pNum(whs[i]); if (h > 0) { wd++; wh += h; } }
+    var dailyHours = wd > 0 ? Math.round((wh / wd) * 10) / 10 : 8;
+    return { classDays: rows.length, totalHours: hours, weekDays: wd || 5, dailyHours: dailyHours, weeklyHours: wh };
+  }
+  function teacherWorkDayCount(t, start, end) {
+    if (!start || !end || end < start) return 0;
+    var cnt = 0, cur = start, guard = 0;
+    while (cur <= end && guard < 800) {
+      var wi = weekday(cur);
+      var wh = pNum((t.weekHours || [])[wi]);
+      if (wh > 0 && !(t.skipHolidays !== false && isHoliday(cur))) cnt++;
+      cur = addDays(cur, 1); guard++;
+    }
+    return cnt;
+  }
+  function teacherReasonAuto(t, calc, form) {
+    var person = safe(t.reasonPerson, '○○○');
+    var reason = safe(t.hireReason, '○○');
+    var rs = safe(t.reasonStart, t.start || '');
+    var re = safe(t.reasonEnd, t.end || '');
+    var period = safe(t.reasonPeriod, '');
+    if (!period) period = (form === 'contract' ? ((calc.months || 0) + '월간') : ((calc.contractDays || 0) + '일간'));
+    var line1 = '<채용사유: 교원 ' + person + '의 ' + reason + '(' + fmtKD(rs) + '~' + fmtKD(re) + ', ' + period + ')>';
+    if (form !== 'dailyExt') return line1;
+    var es = t.extStart || '', ee = t.extEnd || '';
+    var total = pNum(t.extActualDays) > 0 ? Math.floor(pNum(t.extActualDays)) : teacherWorkDayCount(t, t.start, ee || t.end);
+    var line2 = '<연장사유: ' + safe(t.extReason, '○○') + ' (' + (es ? fmtKD(es) : '20  .  .  .') + ' ~ ' + (ee ? fmtKD(ee) : '20  .  .  .') + ', 총 ' + total + '일)>';
+    return line1 + '\n' + line2;
+  }
+  function teacherReasonBlock(t, calc, form) {
+    var custom = String(t.reasonBlock == null ? '' : t.reasonBlock).trim();
+    return custom || teacherReasonAuto(t, calc, form);
+  }
+  function teacherSignTable(t, org, headTitle, schoolAddr, empAddr, empName) {
+    return { t: 'table', widths: [50, 50], rowLabel: false, rows: [[
+      ' “사용자”: 주  소 ' + (schoolAddr || '') + '\n' + org + ' ' + headTitle,
+      ' “근로자”: 주  소 ' + (empAddr || '') + '\n  성  명  ' + empName + '   (인)'
+    ]] };
+  }
+
+  function buildTeacherContract_Contract(t, calc) {
     var org = safe(t.schoolName, '○○초등학교');
-    var grade = calc.grade;
+    var headTitle = safe(t.headTitle, '학교장');
+    var schoolAddr = safe(t.schoolAddress, '');
     var empName = safe(t.empName, '성명 [서명 시 기재]');
     var empBirth = safe(t.empBirth, '서명 시 기재');
-    var addr = safe(t.schoolAddress, '');
-    var schoolPhone = safe(t.schoolPhone, '');
-    var workLoc = org + (addr ? ' (' + addr + ')' : '');
-    var subject = safe(t.subject, '담당 교과 수업 및 학교장이 정하는 업무');
+    var empAddr = safe(t.empAddr, '');
+    var signDate = t.signDate || t.start;
+    var signDateText = signDate ? fmtKD(signDate) : '20  .  .  .';
+    var st = teacherRowStats(t);
+    var step = calc.step || 1;
     var payDay = safe(t.payDay, '매월 17일');
-    var bank = safe(t.bank, '○○은행');
-    var acct = safe(t.acct, '○○○-○○-○○○○○○');
-    var signDate = fmtK(t.signDate || t.start);
-
+    var lawClause = safe(t.lawClause, '○');
+    var hireReason = safe(t.hireReason, '○○');
+    var lawNote = safe(t.lawReasonNote, hireReason + '자 후임 보충');
+    var annual = safe(t.annualLeaveDays, '   ');
+    var sick = safe(t.sickDays, '   ');
+    var notice = safe(t.resignNoticeDays, '30');
     var m = [];
-    m.push({ t: 'title', text: '채용계약서' });
-    m.push({ t: 'sub', text: typeLabel(type) + ' · 2026학년도 강원특별자치도교육청 계약제교원 운영 지침 기준' });
-    m.push({
-      t: 'table', widths: [24, 76], rowLabel: true, rows: [
-        ['임용권자(갑)', org + ' ' + safe(t.headTitle, '학교장') + (schoolPhone ? ' (☎ ' + schoolPhone + ')' : '') + ' (이하 "갑")'],
-        ['근로자(을)', empName + ' (생년월일: ' + empBirth + ') (이하 "을")'],
-        ['계약기간', fmtKD(t.start) + ' ~ ' + fmtKD(t.end) + ' (' + calc.contractDays + '일간)'],
-        ['근무장소', workLoc],
-        ['담당업무', subject]
-      ]
-    });
-
-    m.push({ t: 'p', text: '제1조(계약기간) 갑과 을은 ' + fmtK(t.start) + '부터 ' + fmtK(t.end) + '까지(' + calc.contractDays + '일간) 위 근무장소에서 근로계약을 체결한다.' });
-    m.push({ t: 'p', text: '제2조(근무장소 및 근무시간) 을은 ' + workLoc + '에서 근무하며, 근무시간은 ' + calc.hoursDesc + '으로 한다.' });
-    m.push({ t: 'p', text: '제3조(업무내용) 을은 ' + subject + '에 관한 업무를 성실히 수행한다.' });
-
-    if (type === 'hourly') {
-      m.push({ t: 'p', text: '제4조(보수) 갑은 을에게 시간당 ' + comma(calc.hourlyRate) + '원의 강사료를 지급한다. 이는 2026년 강원특별자치도교육청 계약제교원 운영 지침에 따른 ' + grade.label + ' 단가이며, 예·체능·특성화(정원외) 교과의 경우 지침 범위(' + comma(30000) + '원~' + comma(50000) + '원) 내에서 정한다.' });
-    } else if (type === 'daily') {
-      m.push({ t: 'p', text: '제4조(보수) 갑은 을에게 1일 ' + comma(calc.dailyRate) + '원의 강사료를 지급한다. 이는 2026년 강원특별자치도교육청 계약제교원 운영 지침에 따른 ' + grade.label + ' 전일제 강사 단가 상한(' + comma(grade.dailyCap) + '원) 이내이다.' });
-    } else {
-      m.push({ t: 'p', text: '제4조(보수) 갑은 을에게 월 봉급 ' + comma(calc.monthlyPay) + '원을 지급한다. 이는 2026년 공무원보수규정 [별표 11] 유치원·초등학교·중학교·고등학교 교원 등의 봉급표 ' + calc.step + '호봉에 해당하며, 기간제교원은 같은 규정에 따라 고정급으로 지급한다.' });
-    }
-
-    if (type === 'contract') {
-      m.push({ t: 'p', text: '제5조(수당 및 지급) ① 월 봉급은 주휴수당 상당액을 포함한 것으로 보며 별도로 산정하지 않는다. ② 보수 지급일은 ' + payDay + '로 하고, 을의 ' + bank + ' 계좌(' + acct + ')에 입금한다. ③ 급식비는 실제로 급식을 제공받은 날에 한하여 1식 ' + comma(calc.lunchRate) + '원을 공제한다.' });
-    } else {
-      m.push({ t: 'p', text: '제5조(수당 및 지급) ① 주휴수당: 주 15시간 이상 근무하고 소정근로일을 개근하며 다음 주에도 근무가 예정된 경우 (1주간 약속 근로시간 ÷ 40) × 8시간 × 시급으로 산정하여 지급한다(주당 산정액 ' + comma(calc.weeklyPayBase) + '원' + (calc.trunc10 ? ', 10원 미만 절사' : '') + '). ② 보수 지급일은 ' + payDay + '로 하고, 을의 ' + bank + ' 계좌(' + acct + ')에 입금한다. ③ 급식비는 실제로 급식을 제공받은 날에 한하여 1식 ' + comma(calc.lunchRate) + '원을 공제한다. ④ 시간강사가 다른 교원의 결원을 보결하는 경우 보결수당을 1시간당 22,000원(전지역) 지급한다.' + (type === 'daily' ? ' (전일제 강사는 보결수당 적용 제외)' : '') });
-    }
-
-    var ins = [];
-    if (calc.ins.employment > 0) ins.push('고용보험료(근로자 0.9%)');
-    if (calc.ins.pension > 0) ins.push('국민연금(4.5%)');
-    if (calc.ins.health > 0) ins.push('건강보험료(3.545%)');
-    if (calc.ins.ltc > 0) ins.push('장기요양보험료(0.4592%)');
-    m.push({ t: 'p', text: '제6조(공제) 갑은 을의 보수에서 ① 소득세법에 따른 근로소득세 및 지방소득세, ② ' + (ins.length ? ins.join(', ') : '해당 사회보험료(해당되는 경우)') + ', ③ 제5조의 급식비를 공제한다.' });
-    m.push({ t: 'p', text: '제7조(복무) 을은 「교육공무원법」 및 학교의 복무 규정을 준용하여 성실히 직무를 수행한다.' });
-    if (type === 'contract') {
-      m.push({ t: 'p', text: '제8조(휴가) 을의 휴가는 공무원 휴가 관련 규정을 준용한다.' });
-    } else {
-      m.push({ t: 'p', text: '제8조(휴가) 을은 수업 결손이 없도록 사전에 갑과 협의한다.' });
-    }
-    m.push({ t: 'p', text: '제9조(계약의 해지) ① 갑은 을이 「교육공무원법」 제10조의4의 결격사유에 해당하게 되거나, 성범죄·아동학대관련범죄 사실이 확인되거나, 임용 자격을 상실한 경우 등에는 이 계약을 해지할 수 있다. ② 을은 「근로기준법」 등 관계 법령에 따라 이 계약을 해지할 수 있다.' });
-    m.push({ t: 'p', text: '제10조(신원 및 결격사유 확인) 을은 임용 결격사유가 없음을 확인하며, 성범죄 경력 및 아동학대관련범죄 전력 조회에 동의한다.' });
-    m.push({ t: 'p', text: '제11조(비밀유지 및 개인정보 보호) 을은 업무 중 알게 된 학생·교직원의 개인정보와 비밀을 누설하지 아니하며, 개인정보를 처리할 때에는 관계 법령을 준수한다.' });
-    m.push({ t: 'p', text: '제12조(기타) 이 계약서에 정하지 아니한 사항은 「근로기준법」, 「2026년 강원특별자치도교육청 계약제교원 운영 지침」 및 관계 법령에 따른다.' });
-    m.push({ t: 'p', text: '제13조(계약서 보관) 이 계약서는 2부를 작성하여 갑과 을이 서명·날인한 후 각각 1부씩 보관한다.' });
+    m.push({ t: 'title', text: '<기간제교원 채용계약서>' });
+    m.push({ t: 'sub', text: teacherReasonBlock(t, calc, 'contract') });
+    m.push({ t: 'p', text: '계약제교원을 채용하는 기관의 장을 “사용자”라 하고, 계약제교원을 “근로자”라 하여 다음과 같이 채용 계약을 체결한다.' });
+    m.push({ t: 'p', bold: true, text: '제1조(계약당사자)' });
+    m.push({ t: 'p', text: '(사용자) 주소: ' + schoolAddr + '\n            ' + org + ' ' + headTitle });
+    m.push({ t: 'p', text: '(근로자) 주소: ' + empAddr + '\n            성명: ' + empName + '        생년월일: ' + empBirth });
+    m.push({ t: 'p', text: '제2조(임무) 계약제교원으로 근무하는 “근로자”의 임무는 다음과 같다.\n  1. “근로자”가 소지한 교원자격에 따라 수업을 담당한다.\n  2. 학교 교육활동 및 기타 특별활동을 지원한다.\n  3. “업무분장”에 의한 기타의 업무를 수행한다.' });
+    m.push({ t: 'p', text: '제3조(계약기간) 계약기간은 ' + fmtKD(t.start) + '부터 ' + fmtKD(t.end) + '까지로 한다.' });
+    m.push({ t: 'p', text: '제4조(채용구분) “기간제교원”' });
+    m.push({ t: 'p', text: '제5조(채용사유) 「교육공무원법」제32조제1항제' + lawClause + '호에 따른(' + lawNote + ')을 사유로 채용한다.' });
+    m.push({ t: 'p', text: '제6조(호봉 및 보수지급방법) ① “근로자”의 호봉은 ' + step + '호봉이며, 법령이 정하는 바에 따라 소득세와 4대보험 본인부담금 등을 원천 징수한다. 이 경우 “근로자”의 호봉획정 및 승급은 ‘공무원보수규정’에 의한다.' });
+    m.push({ t: 'p', text: '  ② 보수는 ' + payDay + '에 지급한다. 보수지급일이 토요일 또는 공휴일인 때에는 그 전일에 지급한다.' });
+    m.push({ t: 'p', text: '  ③ “근로자”의 근무일이 한 달이 되지 아니하는 경우에는 근무 개시일과 종료일을 기준으로 일할계산하여 보수를 지급한다.' });
+    m.push({ t: 'p', text: '  ④ “근로자”가 사전 허가없이 무단 결근하였을 경우에는 결근 일수만큼 일할 계산하여 보수에서 공제할 수 있다.' });
+    m.push({ t: 'p', text: '  ⑤ “근로자”는 본 계약에 규정된 보수 이외에는 일체의 다른 보수를 청구할 수 없다.' });
+    m.push({ t: 'p', text: '  ⑥ “근로자”는 계약기간 중 연금수령을 한 경우, 연금 지급월의 다음달부터 14호봉으로 고정하여 지급한다.' });
+    m.push({ t: 'p', text: '  ⑦ 기타, “근로자”의 보수에 관련한 사항은 「공무원보수규정」 및 「공무원수당 등에 관한 규정」을 준용하되, 성과상여금과 관련한 사항은 ‘강원특별자치도교육청 기간제교원 성과상여금 지급 지침’에 따른다.' });
+    m.push({ t: 'p', text: '제7조(사직) ① “근로자”는 제3조에 규정된 계약기간 동안 임무를 수행한다.\n  ② “근로자”가 불가피하게 계약기간 종료 전에 사직할 경우에는 ' + notice + '일 이전에 사직하는 일자와 사유를 서면으로 “사용자”에게 통보하여야 한다.' });
+    m.push({ t: 'p', text: '제8조(근무지) ① “근로자”의 근무지는 “사용자”가 지정하는 ' + org + '로 한다.\n  ② “사용자”는 “근로자”의 근무지를 복수의 기관으로 지정하거나 겸임시킬 수 있다.' });
+    m.push({ t: 'p', text: '제9조(근무시간) ① “근로자”는 1일 ' + st.dailyHours + '시간, 주' + st.weekDays + '일을 근무하되 공휴일은 근무하지 아니한다.\n  ② “근로자”의 출퇴근 시간 및 근무시간은 정규교원의 근무시간을 준용하되, “사용자”가 조정할 수 있다.\n  ③ “사용자”는 “근로자”에게 제1항 및 제2항에 의한 근무일 또는 근무시간 이외의 근무를 지시할 수 있다. 이 경우에는 시간외수당을 지급할 수 있다.\n  ④ “휴일”은 ‘관공서의 공휴일에 관한 규정’을 준용하되, “사용자”가 관공서 근무 실정에 맞게 조정할 수 있다.' });
+    m.push({ t: 'p', text: '제10조(휴가 등) ① “근로자”는 국가공무원복무규정에서 정한 휴가, 공가 등을 정규교원에 준하여 실시할 수 있으며, 휴가일수 및 업무처리는 ‘국가공무원복무규정’ 및 ‘교원휴가업무처리요령’을 준용하되, 『강원특별자치도교육청 계약제교원 운영지침』에 정한 바가 있는 경우 이를 우선 적용한다.\n  ② 제1항에 의한 휴가자의 보수는 관계 규정에 의하여 지급한다.\n  ③ 연가일수는 『강원특별자치도교육청 계약제교원 운영지침』에 의거 (' + annual + ')일이며, 계약기간동안 사용한다.' });
+    m.push({ t: 'p', text: '제11조(병가) ① “근로자”는 계약기간 중 업무수행이 곤란할 정도의 질환이 있을 때에는 “사용자”의 사전 승인을 받아 병가를 활용할 수 있다.\n  ② 병가기간은 총 (' + sick + ')일 이내로 한다. 총 병가일수가 6일 초과일 경우부터 진단서를 제출하며 미제출 시 연가로 처리한다.\n  ③ 공무상 질병 또는 부상으로 직무를 수행할 수 없거나 요양을 요할 경우에는 근로복지공단 승인일의 범위 안에서 유급으로 허가할 수 있다. 다만, 6개월 미만의 단기간 계약자가 요양이 필요한 경우의 병가는 “사용자”가 판단하여 그 기간을 적정한 범위 내에서 조정하여 허가할 수 있다.' });
+    m.push({ t: 'p', text: '제12조(복무) ① “근로자”의 기타 복무에 관한 사항은 국가공무원법 제7장(복무)의 규정 및 국가공무원복무규정 제1장(총칙), 제4장(영리업무 및 겸직), 제5장(정치운동 및 노동운동)의 규정을 적용한다.' });
+    m.push({ t: 'p', text: '제13조(계약의 해지) ① “사용자”는 “근로자”가 다음 각 호의 어느 하나에 해당할 경우 본 계약을 해지할 수 있다.\n  1. 업무를 태만히 하거나 업무 수행 능력이 부족한 때\n  2. 신체ㆍ정신상의 이상으로 계약기간 내에 계약 내용을 수행하기 곤란한 때\n  3. 복무상 의무에 위반한 때\n  4. 채용 결격 사유에 해당되거나 형사 사건으로 기소된 때, 다만, 약식 명령이 청구된 경우에는 제외 (단, 혈중 알콜 농도 0.03%이상으로 음주운전 적발 시는 해임 가능)\n  5. 부당한 방법으로 채용된 경우\n  6. 「교육공무원 징계양정 등에 관한 규칙」[별표] 기준 중 징계(파면·해임)에 해당 하는 경우\n  7. 휴직, 파견, 휴가 등의 사유소멸로 해당교원이 소속교로 조기 복직․복귀하게 된 때\n  8. 특별한 이유없이 1주일 이상 연속하여 근무하지 않는 경우\n  9. 직무의 내외를 불문하고 사회적으로 물의를 일으킨 경우\n  10. 기타 동 계약서에 의한 임무를 성실하게 수행하지 아니한 경우\n  ② 제1항 각 호의 사유로 인하여 계약이 해지되는 경우, “사용자”는 “근로자”에게 보수를 일할 계산하여 지급한다.' });
+    m.push({ t: 'p', text: '제14조(기간제교원 평가) ① “근로자”는 계약기간이 2개월 이상인 경우 그 기간 동안의 근무활동에 대해 “사용자”의 평가에 대해 동의하며, 평가결과는 「강원특별자치도교육청 계약제교원 운영지침」에 따라 처리한다.\n  ② 계약만료 후 3일 이내 “사용자”는 “근로자”의 계약근무활동 평가를 실시한다.\n  ③ 평가결과 2개 이상 항목에서 ‘미흡’등급일 경우 강원특별자치도교육청에 보고되며, 강원특별자치도교육청의 기간제교원 인력풀에 등록되어 있는 경우 2개 학교 이상에서 보고되면 기간제교원 인력풀에서 제외된다.' });
+    m.push({ t: 'p', text: '제15조(기간제교원 연수) “근로자”는 계약기간이 6개월 이상인 경우 채용기간 동안 반드시 연간 15시간 이상 직무연수를 이수하여야 한다.' });
+    m.push({ t: 'p', text: '제16조(기타 채용 조건) ① 이 계약으로 정하지 않은 사항은 「강원특별자치도교육청 계약제교원 운영지침」,「국가공무원법」 및 「교육공무원법」 등에서 정한 교육공무원 인사 및 복무 관계규정 등을 준용한다.\n  ② 기타 필요한 사항은 “사용자”와 “근로자”가 합의하여 정한다.' });
     m.push({ t: 'spacer' });
-    m.push({ t: 'center', text: signDate });
-    m.push({
-      t: 'table', widths: [50, 50], rowLabel: false, rows: [
-        ['임용권자(갑)\n' + org + ' ' + safe(t.headTitle, '학교장') + (schoolPhone ? '\n☎ ' + schoolPhone : ''), '근로자(을)\n' + empName + ' (서명 또는 인)'],
-        ['주민등록번호: 서명 시 자필 기재', '주민등록번호: 서명 시 자필 기재']
-      ]
-    });
-    m.push({ t: 'small', text: '본 계약서는 브라우저에서 입력값으로 생성한 초안입니다. 주민등록번호 입력란은 제공하지 않으며(서명 시 자필 기재), 실제 사용 전 학교 서식·결재 및 2026 계약제교원 운영 지침을 확인하세요.' });
+    m.push({ t: 'center', text: '본 계약서는 2통을 작성하여 각각 1통씩 보관한다.' });
+    m.push({ t: 'center', text: signDateText });
+    m.push(teacherSignTable(t, org, headTitle, schoolAddr, empAddr, empName));
+    m.push({ t: 'small', text: '본 계약서는 강원특별자치도교육청 공식 계약서 양식(기간제교원 채용계약서, 제1조~제16조)을 바탕으로 입력값으로 생성한 초안입니다. 주민등록번호 입력란은 제공하지 않으며(서명 시 자필 기재), 실제 사용 전 학교 서식·결재 및 최신 계약제교원 운영 지침을 확인하세요.' });
     return m;
+  }
+
+  function buildTeacherContract_Lecturer(t, calc, form) {
+    var isExt = form === 'dailyExt';
+    var isPart = form === 'hourly';
+    var org = safe(t.schoolName, '○○초등학교');
+    var headTitle = safe(t.headTitle, '학교장');
+    var schoolAddr = safe(t.schoolAddress, '');
+    var empName = safe(t.empName, '성명 [서명 시 기재]');
+    var empBirth = safe(t.empBirth, '서명 시 기재');
+    var empAddr = safe(t.empAddr, '');
+    var signDate = t.signDate || t.start;
+    var signDateText = signDate ? fmtKD(signDate) : '20  .  .  .';
+    var st = teacherRowStats(t);
+    var modeLabel = isPart ? '시간제 강사' : (isExt ? '전일제 강사 (연장)' : '전일제 강사');
+    var title = '<' + modeLabel + ' 채용계약서>';
+    var lawClause = safe(t.lawClause, '2');
+    var hireReason = safe(t.hireReason, '○○');
+    var lawNote = safe(t.lawReasonNote, hireReason + '자 후임 보충');
+    var payDay = safe(t.payDay, '매월 17일');
+    var hourlyRate = pNum(t.hourlyRate) || 32000;
+    var dailyRate = pNum(t.dailyRate) || 130000;
+    var notice = safe(t.resignNoticeDays, isExt ? '2' : '○');
+    var sick = safe(t.sickDays, '   ');
+    var extStart = t.extStart || '', extEnd = t.extEnd || '';
+    var totalDays = pNum(t.extActualDays) > 0 ? Math.floor(pNum(t.extActualDays)) : teacherWorkDayCount(t, t.start, extEnd || t.end);
+    var totalPeriodText = (t.start ? fmtKD(t.start) : '20  .  .  .') + ' ~ ' + (extEnd ? fmtKD(extEnd) : '20  .  .  .');
+    var m = [];
+    m.push({ t: 'title', text: title });
+    m.push({ t: 'sub', text: teacherReasonBlock(t, calc, form) });
+    m.push({ t: 'p', text: modeLabel + '를 채용하는 기관의 장을 “사용자”라 하고, ' + modeLabel + '를 “근로자”라 하여 다음과 같이 채용 계약을 체결한다.' });
+    m.push({ t: 'p', bold: true, text: '제1조(계약당사자)' });
+    m.push({ t: 'p', text: '(사용자) 주소: ' + schoolAddr + '\n            ' + org + ' ' + headTitle });
+    m.push({ t: 'p', text: '(근로자) 주소: ' + empAddr + '\n            성명: ' + empName + '        생년월일: ' + empBirth });
+    m.push({ t: 'p', text: '제2조(임무) 강사로 근무하는 “근로자”의 임무는 다음과 같다.\n  1. “근로자”가 소지한 교원자격에 따라 수업을 담당한다.\n  2. 학교 교육활동 및 기타 특별활동을 지원한다.\n  3. “업무분장”에 따른 기타의 업무를 수행한다.' });
+    if (isExt) {
+      m.push({ t: 'p', text: '제3조(계약기간) (기존) ' + fmtKD(t.start) + '부터 ' + fmtKD(t.end) + ' (연장) ' + (extStart ? fmtKD(extStart) : '20  .  .  .') + '~ ' + (extEnd ? fmtKD(extEnd) : '20  .  .  .') + '까지 총 계약기간 ' + totalPeriodText + '로 하며, 공휴일 등을 제외한 실제근무일수 ' + totalDays + '일로 한다.' });
+    } else if (isPart) {
+      m.push({ t: 'p', text: '제3조(계약기간) 계약기간은 ' + fmtKD(t.start) + '부터 ' + fmtKD(t.end) + '까지로 하며, 실제근무일수는 ' + st.classDays + '일, 총 근무시간은 ' + st.totalHours + '시간으로 한다.' });
+    } else {
+      m.push({ t: 'p', text: '제3조(계약기간) 계약기간은 ' + fmtKD(t.start) + '부터 ' + fmtKD(t.end) + '까지로 하며, 공휴일 등을 제외한 실제근무일수 ' + st.classDays + '일로 한다.' });
+    }
+    m.push({ t: 'p', text: '제4조(채용구분) ' + (isPart ? '시간제강사' : (isExt ? '전일제 강사(연장)' : '전일제 강사')) });
+    m.push({ t: 'p', text: '제5조(채용사유) 「교육공무원법」제32조제1항제' + lawClause + '호에 따른 ' + lawNote + '을 사유로 채용한다.' });
+    var payFirst = isPart
+      ? '① “근로자”의 보수는 실제 강의한 시간 수에 따라 시간당 ' + comma(hourlyRate) + '원을 지급하고 주당 15시간 이상 근무하고 1주 만근 후 다음 주의 근무가 예정되어 있는 경우 1일의 주차 수당을 지급한다.'
+      : '① “근로자”의 보수는 실제 근무일당 ' + comma(dailyRate) + '원을 지급하며, 1주 만근 후 다음 주의 근무가 예정되어 있는 경우 1일의 주차 수당을 지급한다.';
+    m.push({ t: 'p', text: '제6조(호봉 및 보수지급방법) ' + payFirst +
+      '\n  ② 보수는 계약기간 종료 후(또는 ' + payDay + ')에 지급한다.' +
+      '\n  ③ “근로자”의 근무일이 한 달이 되지 아니하는 경우에는 근무 개시일과 종료일을 기준으로 일할계산하여 보수를 지급한다.' +
+      '\n  ④ “근로자”가 사전 허가없이 무단 결근하였을 경우에는 결근 일수만큼 일할 계산하여 보수에서 공제할 수 있다.' +
+      '\n  ⑤ “근로자”는 이 계약에 따른 보수 이외에는 일체의 다른 보수를 청구할 수 없다.' });
+    m.push({ t: 'p', text: '제7조(사직) ① “근로자”는 제3조에 따른 채용기간 동안 임무를 수행한다.\n  ② “근로자”가 불가피하게 채용 기간 중도에 사직할 경우에는 ' + notice + '일 이전에 사직하는 일자와 사유를 서면으로 “사용자”에게 통보하여야 한다.' });
+    m.push({ t: 'p', text: '제8조(근무지) “근로자”의 근무지는 “사용자”가 지정하는 ' + org + '로 한다.' });
+    var workClause = isPart
+      ? '① “근로자”는 제3조(계약기간)의 총 근무시간의 해당 일자별 근무시간에 근무하며, “사용자”가 조정할 수 있다.'
+      : '① “근로자”의 출퇴근 시간 및 근무시간은 정규교원의 근무시간을 준용하되, “사용자”가 조정할 수 있다.';
+    m.push({ t: 'p', text: '제9조(근무시간) ' + workClause + '\n  ② “근로자”의 출퇴근 시간 및 근무시간은 정규교원의 근무시간을 준용하되, “사용자”가 조정할 수 있다.\n  ③ “사용자”는 “근로자”에게 제1항 및 제2항에 따른 근무일 또는 근무시간 이외의 근무는 상호협의하에 할 수 있다. 이 경우에는 시간외수당을 지급한다.' });
+    m.push({ t: 'p', text: '제10조(휴가 등) ① “근로자”는 「근로기준법」에서 정한 연차 유급휴가 및 생리휴가를 실시할 수 있다.\n  ② 제1항에 따른 휴가자의 보수는 관계 규정에 따라 지급한다.' });
+    m.push({ t: 'p', text: '제11조(병가) ① “근로자”는 계약기간 중 업무수행이 곤란할 정도의 질환이 있을 때에는 “사용자”의 사전 승인을 받아 병가를 받을 수 있다.\n  ② 병가기간은 총 (' + sick + ')일 이내로 한다.(계약기간에 따라 임용권자가 계약서에 명시, 계약기간이 짧을 경우 병가 미부여)\n  ③ 공무상 질병 또는 부상으로 직무를 수행할 수 없거나 요양을 요할 경우에는 근로복지공단 승인일의 범위 안에서 유급으로 허가할 수 있다. 다만, 계약기간의 범위 내에서만 허가 할 수 있다.' });
+    m.push({ t: 'p', text: '제12조(복무) ① “근로자”의 기타 복무에 관한 사항은 「국가공무원법」 제7장(복무) 및 「국가공무원 복무규정」 제1장(총칙), 제4장(영리업무 및 겸직), 제5장(정치운동 및 노동운동)의 규정을 적용한다.' });
+    m.push({ t: 'p', text: '제13조(계약의 해지) ① “사용자”는 “근로자”가 다음 각 호의 어느 하나에 해당할 경우 이 계약을 해지할 수 있다.\n  1. 업무를 태만히 하거나 업무 수행 능력이 부족한 때\n  2. 신체ㆍ정신상의 이상으로 계약기간 내에 계약 내용을 수행하기 곤란한 때\n  3. 복무상 의무에 위반한 때\n  4. 채용 결격 사유에 해당되거나 형사 사건으로 기소된 때, 다만, 약식 명령이 청구된 경우에는 제외 (단, 혈중 알콜 농도 0.03%이상으로 음주운전 적발 시는 해임 가능)\n  5. 부당한 방법으로 채용된 경우\n  6. 「교육공무원 징계양정 등에 관한 규칙」[별표] 기준 중 징계(파면·해임)에 해당 하는 경우\n  7. 휴직, 파견, 휴가 등의 사유소멸로 해당교원이 소속교로 조기 복직․복귀하게 된 때\n  8. 특별한 이유없이 1주일 이상 연속하여 근무하지 않는 경우\n  9. 직무의 내외를 불문하고 사회적으로 물의를 일으킨 경우\n  10. 기타 동 계약서에 의한 임무를 성실하게 수행하지 아니한 경우\n  ② 제1항 각 호의 사유로 인하여 계약이 해지되는 경우, “사용자”는 “근로자”에게 보수를 일할계산하여 지급한다.' });
+    m.push({ t: 'p', text: '제14조(기타 채용 조건) ① 이 계약으로 정하지 않은 사항은 「강원특별자치도교육청 계약제교원 운영지침」,「국가공무원법」 및 「교육공무원법」 등에서 정한 교육공무원 인사 및 복무 관계규정 등을 준용한다.\n  ② 기타 필요한 사항은 “사용자”와 “근로자”가 합의하여 정한다.' });
+    m.push({ t: 'spacer' });
+    m.push({ t: 'center', text: '본 계약서는 2통을 작성하여 각각 1통씩 보관한다.' });
+    m.push({ t: 'center', text: signDateText });
+    m.push(teacherSignTable(t, org, headTitle, schoolAddr, empAddr, empName));
+    m.push({ t: 'small', text: '본 계약서는 강원특별자치도교육청 공식 계약서 양식((전일제 또는 시간제)강사 채용계약서, 제1조~제14조)을 바탕으로 입력값으로 생성한 초안입니다. 주민등록번호 입력란은 제공하지 않으며(서명 시 자필 기재), 실제 사용 전 학교 서식·결재 및 최신 계약제교원 운영 지침을 확인하세요.' });
+    return m;
+  }
+
+  function buildTeacherContract(t, calc) {
+    var form = teacherContractForm(t, calc);
+    if (form === 'contract') return buildTeacherContract_Contract(t, calc);
+    return buildTeacherContract_Lecturer(t, calc, form);
   }
 
   /* ============================ 탭1: 급여명세서 ============================ */
@@ -742,7 +849,7 @@
   function staffCommon(s) {
     var org = safe(s.org, '○○초등학교');
     var headTitle = safe(s.headTitle, '학교장');
-    var noticeNo = safe(s.noticeNo, '2026-01').replace(/제|호/g, '').replace(/\s/g, '');
+    var noticeNo = safe(s.noticeNo, '2027-01').replace(/제|호/g, '').replace(/\s/g, '');
     var d = s.dates || {};
     var cnt = Math.max(0, parseInt(s.count, 10) || 0);
     var reservePct = Math.max(0, Number(s.reserveRate) || 0);
@@ -1190,7 +1297,7 @@
     m.push({ t: 'sub', text: '강원특별자치도교육청 교육공무직 공정채용 지침 [붙임2] (서식) 면접위원 서약서' });
     m.push({
       t: 'table', widths: [20, 80], rowLabel: true, rows: [
-        ['관련문서', c.org + ' 공고 제' + safe(String(s.noticeNo || '').replace(/제|호/g, '').trim(), '2026-01') + '호'],
+        ['관련문서', c.org + ' 공고 제' + safe(String(s.noticeNo || '').replace(/제|호/g, '').trim(), '2027-01') + '호'],
         ['채용구분', (c.panelKind === '무기계약' ? '[√] 무기계약  [  ] 기간제' : '[  ] 무기계약  [√] 기간제') + '  (' + c.job + ' ' + (s.count || 1) + '명)']
       ]
     });
@@ -3117,6 +3224,17 @@
     var monthlyHours = payrollMonthlyHours(p.job, weekly);
     var payMonth = (p.payMonth && /^\d{4}-\d{2}$/.test(String(p.payMonth))) ? String(p.payMonth) : toISO(new Date()).slice(0, 7);
     var adequatePeriodOk = payMonth >= '2027-01';
+    /* 지급 연월 첫날~말일과 입사일~퇴직일의 교집합 범위 확인 (상시/비상시·일할 체크 여부와 무관하게 항상) */
+    var payY = Number(payMonth.slice(0, 4)), payM0 = Number(payMonth.slice(5, 7)) - 1;
+    var payDim = daysInMonth(payY, payM0);
+    var payMonthStart = payMonth + '-01', payMonthEnd = payMonth + '-' + pad2(payDim);
+    var hireIso = /^\d{4}-\d{2}-\d{2}$/.test(String(p.hireDate || '')) ? String(p.hireDate) : '';
+    var leaveIso = /^\d{4}-\d{2}-\d{2}$/.test(String(p.leaveDate || '')) ? String(p.leaveDate) : '';
+    var noEmployment = '';
+    if (hireIso && hireIso > payMonthEnd) noEmployment = 'before';
+    else if (leaveIso && leaveIso < payMonthStart) noEmployment = 'after';
+    var noEmploymentMsg = noEmployment === 'before' ? '해당 월 재직기간 없음 (입사 전)' : (noEmployment === 'after' ? '해당 월 재직기간 없음 (퇴직 후)' : '');
+    var midMonthEmp = !noEmployment && ((!!hireIso && hireIso > payMonthStart && hireIso <= payMonthEnd) || (!!leaveIso && leaveIso >= payMonthStart && leaveIso < payMonthEnd));
     var serviceYearsRaw = Math.max(0, pNum(p.serviceYears));
     var serviceYears = Math.min(Math.floor(serviceYearsRaw), P.serviceMaxYears || 24);
     var servicePay = serviceYears * (P.servicePerYear || 41000);
@@ -3128,8 +3246,16 @@
     var family = spouse + dep + ch1 + ch2 + ch3;
     var baseFull = Math.max(0, pNum(p.basePay)), mealFull = Math.max(0, pNum(p.meal)), dutyFull = Math.max(0, pNum(p.duty)), riskFull = Math.max(0, pNum(p.risk));
 
-    /* 비상시(방학 중 비근무 등) · 월 중 신규채용·퇴직 · 무급휴가·결근 일할 */
-    var prorate = payrollProrate(p, payMonth);
+    /* 비상시(방학 중 비근무 등) · 월 중 신규채용·퇴직 · 무급휴가·결근 일할
+       — 입사일·퇴직일이 지급 연월 안에 있으면 상시·일할 체크 여부와 무관하게 일할 계산 */
+    var prIn = {};
+    for (var pk0 in p) { if (Object.prototype.hasOwnProperty.call(p, pk0)) prIn[pk0] = p[pk0]; }
+    prIn.prorate = !noEmployment && (!!p.prorate || !!midMonthEmp);
+    var prorate = payrollProrate(prIn, payMonth);
+    if (noEmployment) {
+      prorate.applied = false; prorate.ratio = 0; prorate.employDays = 0; prorate.paidDays = 0;
+      prorate.empStart = payMonthStart; prorate.empEnd = payMonthStart; prorate.note = noEmploymentMsg;
+    }
     var base = prorate.applied && p.prorateBase !== false ? Math.round(baseFull * prorate.ratio) : baseFull;
     var meal = prorate.applied && p.prorateMeal !== false ? Math.round(mealFull * prorate.ratio) : mealFull;
     var duty = prorate.applied && p.prorateAllow !== false ? Math.round(dutyFull * prorate.ratio) : dutyFull;
@@ -3179,8 +3305,20 @@
     }
     var totalDeduct = insTotal + tax + localTax;
     var net = gross - totalDeduct;
+    /* 입사 전·퇴직 후 달 — 기본급·제수당·적정임금 보전액·4대보험·실수령액 모두 0원 */
+    if (noEmployment) {
+      base = 0; meal = 0; duty = 0; risk = 0; servicePay = 0; family = 0;
+      fixedMonthly = 0; grossFixed = 0; adequateApplicable = false; adequateTarget = 0; adequateGap = 0;
+      ordinaryMonthly = 0; hourlyOrdinary = 0; hourlyForOt = 0; otPay = 0; gross = 0;
+      ins = { employment: 0, pension: 0, health: 0, ltc: 0 }; insTotal = 0;
+      tax = 0; localTax = 0; smallTaxExempt = false;
+      taxNote = noEmploymentMsg + ' — 지급액 없음(소득세 미반영)';
+      totalDeduct = 0; net = 0;
+    }
     return {
       p: p, job: p.job || '', empType: p.empType || '상시', payType: p.payType || 'auto',
+      noEmployment: noEmployment, noEmploymentMsg: noEmploymentMsg, midMonthEmp: midMonthEmp,
+      monthStart: payMonthStart, monthEnd: payMonthEnd, hireDate: hireIso, leaveDate: leaveIso,
       weeklyHours: weekly, monthlyHours: monthlyHours,
       serviceYearsRaw: serviceYearsRaw, serviceYears: serviceYears, servicePay: servicePay,
       spouse: spouse, dep: dep, ch1: ch1, ch2: ch2, ch3: ch3, family: family,
@@ -3208,6 +3346,16 @@
     var isFixed = (row.fixed === '' || row.fixed == null) ? (opt.defaultFixed !== false) : !!row.fixed;
     var month = (opt.month && /^\d{4}-\d{2}$/.test(String(opt.month))) ? String(opt.month) : (opt.year === '2027' ? '2027-01' : '2026-12');
     var adequatePeriodOk = month >= '2027-01';
+    /* 엑셀 일괄 급여도 입사일·퇴직일 열이 있으면 월 경계를 방어한다 — 입사 전·퇴직 후 달은 0원 */
+    var bY = Number(month.slice(0, 4)), bM0 = Number(month.slice(5, 7)) - 1;
+    var bDim = daysInMonth(bY, bM0);
+    var bMonthStart = month + '-01', bMonthEnd = month + '-' + pad2(bDim);
+    var bHire = /^\d{4}-\d{2}-\d{2}$/.test(String(row.hireDate || '')) ? String(row.hireDate) : '';
+    var bLeave = /^\d{4}-\d{2}-\d{2}$/.test(String(row.leaveDate || '')) ? String(row.leaveDate) : '';
+    var bNoEmp = '';
+    if (bHire && bHire > bMonthEnd) bNoEmp = 'before';
+    else if (bLeave && bLeave < bMonthStart) bNoEmp = 'after';
+    var bNoEmpMsg = bNoEmp === 'before' ? '해당 월 재직기간 없음 (입사 전)' : (bNoEmp === 'after' ? '해당 월 재직기간 없음 (퇴직 후)' : '');
     var ratioRaw = (row.ratio === '' || row.ratio == null) ? 100 : pNum(row.ratio);
     var ratio = Math.min(100, Math.max(0, ratioRaw));
     var rate = ratio / 100;
@@ -3244,10 +3392,17 @@
     var hasTax = !!row.hasTax || incomeTax > 0 || localTax > 0;
     var totalDeduct = insTotal + incomeTax + localTax;
     var net = gross - totalDeduct;
+    if (bNoEmp) {
+      base = 0; meal = 0; duty = 0; risk = 0; service = 0; family = 0;
+      fixedMonthly = 0; adequateApplicable = false; fullGap = 0; gap = 0; ordinaryMonthly = 0; hourlyOrdinary = 0; hourlyForOt = 0;
+      otPay = 0; gross = 0; ins = { employment: 0, pension: 0, health: 0, ltc: 0 }; insTotal = 0;
+      incomeTax = 0; localTax = 0; hasTax = false; totalDeduct = 0; net = 0;
+    }
     var srcGross = row.srcGross !== '' && row.srcGross != null ? pNum(row.srcGross) : null;
     var srcNet = row.srcNet !== '' && row.srcNet != null ? pNum(row.srcNet) : null;
     return {
       row: row, name: row.name || '', job: row.job || '', status: row.status || '재직', note: row.note || '',
+      noEmployment: bNoEmp, noEmploymentMsg: bNoEmpMsg, monthStart: bMonthStart, monthEnd: bMonthEnd, hireDate: bHire, leaveDate: bLeave,
       weeklyHours: weekly, monthlyHours: monthlyHours, isFixed: isFixed, ratio: ratio,
       base: base, meal: meal, duty: duty, risk: risk, service: service, family: family,
       fixedMonthly: fixedMonthly, adequateMonthly: adequateMonthly, adequateApplicable: adequateApplicable,
@@ -3365,13 +3520,12 @@
     var months = cp ? cp.months : 0;
     var remDays = cp ? cp.remainderDays : 0;
     var totalDays = valid ? diffDays(start, end) + 1 : 0;
-    var prevM = Math.max(0, Math.floor(pNum(a.priorMonths)));
-    var prevD = Math.max(0, Math.floor(pNum(a.priorDays)));
-    var prevPaid = Math.max(0, pNum(a.prevPaid)) + histPaid;
-    var combinedMonths = months + prevM;
-    var combinedDays = remDays + prevD + histDays;
+    /* 이전 계약은 이력 표(hist) 한 곳의 행 입력만으로 합산한다 — 중복 단건 입력란(개월·일·기지급액) 없음 */
+    var prevPaid = histPaid;
+    var combinedMonths = months;
+    var combinedDays = remDays + histDays;
     while (combinedDays >= 30) { combinedMonths += 1; combinedDays -= 30; }
-    var hasPrior = (prevM + prevD + histDays) > 0;
+    var hasPrior = histDays > 0;
     var totalContractDays = totalDays + histDays;
     var weightedWeekly = weekly;
     if (histDays > 0 && totalContractDays > 0) {
