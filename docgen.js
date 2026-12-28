@@ -3044,6 +3044,393 @@
   }
 
   /* ============================ 공개 API ============================ */
+  /* ============================ 탭5: 교육공무직·특수운영직군 급여 계산기 ============================ */
+  function pNum(v) {
+    if (v == null || v === '') return 0;
+    var n = Number(String(v).replace(/[,\s원₩]/g, ''));
+    return isFinite(n) ? n : 0;
+  }
+  function truncWon(n) { return Math.floor(Number(n) || 0); }
+
+  /* 월 임금 산정시간 — 주 소정근로시간 × 209 ÷ 40 (원 미만 절사). 당직전담원·열람실관리원은 세부 지급 요령의 시간별 표 */
+  function payrollMonthlyHours(jobName, weekly) {
+    var P = (window.GWHiringData && window.GWHiringData.PAYROLL) || {};
+    var sp = P.specialMonthlyHours && P.specialMonthlyHours[jobName];
+    var w = pNum(weekly);
+    var key = String(Math.round(w * 10) / 10);
+    if (sp && sp[key] != null) return sp[key];
+    return w > 0 ? Math.floor(w * 209 / 40) : 0;
+  }
+  function payrollInsuranceYear(p, todayIso) {
+    if (p && (p.insYear === '2026' || p.insYear === '2027')) return p.insYear;
+    var ym = String((p && p.payMonth) || '');
+    var y = ym.slice(0, 4);
+    if (y === '2026' || y === '2027') return y;
+    var ty = String(todayIso || toISO(new Date())).slice(0, 4);
+    return ty === '2027' ? '2027' : '2026';
+  }
+
+  /* 탭5-1 한 명 급여 계산 */
+  function payrollCalc(p) {
+    p = p || {};
+    var D = window.GWHiringData || {};
+    var P = D.PAYROLL || {};
+    var R = D.INSURANCE_RATES || {};
+    var F = P.family || {};
+    var weekly = Math.max(0, pNum(p.weeklyHours));
+    var monthlyHours = payrollMonthlyHours(p.job, weekly);
+    var serviceYearsRaw = Math.max(0, pNum(p.serviceYears));
+    var serviceYears = Math.min(Math.floor(serviceYearsRaw), P.serviceMaxYears || 24);
+    var servicePay = serviceYears * (P.servicePerYear || 41000);
+    var spouse = p.famSpouse ? (F.spouse || 40000) : 0;
+    var dep = Math.max(0, Math.floor(pNum(p.famDep))) * (F.dep || 20000);
+    var ch1 = p.famChild1 ? (F.child1 || 50000) : 0;
+    var ch2 = p.famChild2 ? (F.child2 || 80000) : 0;
+    var ch3 = Math.max(0, Math.floor(pNum(p.famChild3))) * (F.child3 || 120000);
+    var family = spouse + dep + ch1 + ch2 + ch3;
+    var base = Math.max(0, pNum(p.basePay)), meal = Math.max(0, pNum(p.meal)), duty = Math.max(0, pNum(p.duty)), risk = Math.max(0, pNum(p.risk));
+    var fixedMonthly = base + servicePay + meal + duty + risk;
+    var grossFixed = fixedMonthly + family;
+    var isFixedTerm = !!p.isFixedTerm;
+    var adequateMonthly = monthlyHours > 0 ? trunc10((P.adequateHourly2027 || 12626) * monthlyHours) : 0;
+    var adequateApplicable = isFixedTerm && monthlyHours > 0 && base > 0;
+    var adequateGap = adequateApplicable ? Math.max(0, adequateMonthly - fixedMonthly) : 0;
+    var ordinaryMonthly = fixedMonthly + adequateGap;
+    var hourlyOrdinary = monthlyHours > 0 ? Math.floor(ordinaryMonthly / monthlyHours) : 0;
+    var hourlyForOt = adequateApplicable ? Math.max(hourlyOrdinary, P.adequateHourly2027 || 12626) : hourlyOrdinary;
+    var otHours = Math.max(0, pNum(p.otHours));
+    var otPay = Math.floor(hourlyForOt * 1.5 * otHours);
+    var gross = grossFixed + adequateGap + otPay;
+    var year = payrollInsuranceYear(p);
+    var rr = R[year] || R['2026'] || { employment: 0.9, pension: 4.75, health: 3.595, ltc: 0.4724 };
+    var insBase = gross;
+    var ins = {
+      employment: trunc10(insBase * (rr.employment || 0) / 100),
+      pension: trunc10(insBase * (rr.pension || 0) / 100),
+      health: trunc10(insBase * (rr.health || 0) / 100),
+      ltc: trunc10(insBase * (rr.ltc || 0) / 100)
+    };
+    var insTotal = ins.employment + ins.pension + ins.health + ins.ltc;
+    var taxMode = p.taxMode || 'table';
+    var tax = 0, localTax = 0, smallTaxExempt = false, taxNote = '';
+    if (taxMode === 'table') {
+      var tt = trunc10(pNum(p.taxTableAmount));
+      if (tt > 0 && tt < 1000) { smallTaxExempt = true; tt = 0; }
+      tax = tt;
+      localTax = trunc10(tax * 0.1);
+      taxNote = '간이세액표 월 소득세액 ' + comma(trunc10(pNum(p.taxTableAmount))) + '원 입력 → 소득세 ' + comma(tax) + '원' + (smallTaxExempt ? ' (1,000원 미만 소액부징수 — 징수 면제)' : '') + ' · 지방소득세 = 소득세 × 10% (' + comma(localTax) + '원)';
+    } else if (taxMode === 'manual') {
+      tax = Math.max(0, Math.round(pNum(p.taxManual)));
+      localTax = Math.max(0, Math.round(pNum(p.localTaxManual)));
+      taxNote = '수기 입력 — 소득세 ' + comma(tax) + '원 + 지방소득세 ' + comma(localTax) + '원';
+    } else {
+      taxNote = '소득세·지방소득세 미반영(원천징수 안 함)';
+    }
+    var totalDeduct = insTotal + tax + localTax;
+    var net = gross - totalDeduct;
+    return {
+      p: p, job: p.job || '', empType: p.empType || '상시', payType: p.payType || 'auto',
+      weeklyHours: weekly, monthlyHours: monthlyHours,
+      serviceYearsRaw: serviceYearsRaw, serviceYears: serviceYears, servicePay: servicePay,
+      spouse: spouse, dep: dep, ch1: ch1, ch2: ch2, ch3: ch3, family: family,
+      base: base, meal: meal, duty: duty, risk: risk,
+      fixedMonthly: fixedMonthly, grossFixed: grossFixed,
+      adequateMonthly: adequateMonthly, adequateApplicable: adequateApplicable, adequateGap: adequateGap,
+      ordinaryMonthly: ordinaryMonthly, hourlyOrdinary: hourlyOrdinary, hourlyForOt: hourlyForOt,
+      otHours: otHours, otPay: otPay, gross: gross,
+      insYear: year, rates: rr, insBase: insBase, ins: ins, insTotal: insTotal,
+      taxMode: taxMode, tax: tax, localTax: localTax, smallTaxExempt: smallTaxExempt, taxNote: taxNote,
+      totalDeduct: totalDeduct, net: net, isFixedTerm: isFixedTerm
+    };
+  }
+
+  /* 탭5-2 여러 명 엑셀 급여 — 행별 재계산(비율(일할)·신규/퇴직·연장근로·적정임금 보전 반영) */
+  function payrollBatchRowCalc(row, opt) {
+    row = row || {}; opt = opt || {};
+    var D = window.GWHiringData || {};
+    var P = D.PAYROLL || {};
+    var R = D.INSURANCE_RATES || {};
+    var weekly = pNum(row.weekly) > 0 ? pNum(row.weekly) : (pNum(opt.defaultWeekly) > 0 ? pNum(opt.defaultWeekly) : 40);
+    var isFixed = (row.fixed === '' || row.fixed == null) ? (opt.defaultFixed !== false) : !!row.fixed;
+    var ratioRaw = (row.ratio === '' || row.ratio == null) ? 100 : pNum(row.ratio);
+    var ratio = Math.min(100, Math.max(0, ratioRaw));
+    var rate = ratio / 100;
+    var monthlyHours = payrollMonthlyHours(row.job, weekly);
+    var baseFull = Math.max(0, pNum(row.base)), mealFull = Math.max(0, pNum(row.meal)), dutyFull = Math.max(0, pNum(row.duty));
+    var riskFull = Math.max(0, pNum(row.risk)), serviceFull = Math.max(0, pNum(row.service)), familyFull = Math.max(0, pNum(row.family));
+    var base = Math.round(baseFull * rate), meal = Math.round(mealFull * rate), duty = Math.round(dutyFull * rate);
+    var risk = Math.round(riskFull * rate), service = Math.round(serviceFull * rate), family = Math.round(familyFull * rate);
+    var fixedMonthly = base + meal + duty + risk + service;
+    var adequateMonthly = monthlyHours > 0 ? trunc10((P.adequateHourly2027 || 12626) * monthlyHours) : 0;
+    var adequateApplicable = isFixed && monthlyHours > 0 && baseFull > 0;
+    var fullFixed = baseFull + mealFull + dutyFull + riskFull + serviceFull;
+    var fullGap = adequateApplicable ? Math.max(0, adequateMonthly - fullFixed) : 0;
+    var gap = Math.round(fullGap * rate);
+    var ordinaryMonthly = fixedMonthly + gap;
+    var hourlyOrdinary = monthlyHours > 0 ? Math.floor(ordinaryMonthly / monthlyHours) : 0;
+    var hourlyForOt = adequateApplicable ? Math.max(hourlyOrdinary, P.adequateHourly2027 || 12626) : hourlyOrdinary;
+    var otHours = Math.max(0, pNum(row.ot));
+    var otPay = Math.floor(hourlyForOt * 1.5 * otHours);
+    var gross = fixedMonthly + family + gap + otPay;
+    var year = opt.year === '2027' ? '2027' : (opt.year === '2026' ? '2026' : '2026');
+    var rr = R[year] || R['2026'] || { employment: 0.9, pension: 4.75, health: 3.595, ltc: 0.4724 };
+    var ins = {
+      employment: trunc10(gross * (rr.employment || 0) / 100),
+      pension: trunc10(gross * (rr.pension || 0) / 100),
+      health: trunc10(gross * (rr.health || 0) / 100),
+      ltc: trunc10(gross * (rr.ltc || 0) / 100)
+    };
+    var insTotal = ins.employment + ins.pension + ins.health + ins.ltc;
+    var incomeTax = Math.max(0, Math.round(pNum(row.incomeTax)));
+    var localTax = (row.localTax !== '' && row.localTax != null) ? Math.max(0, Math.round(pNum(row.localTax))) : trunc10(incomeTax * 0.1);
+    var hasTax = !!row.hasTax || incomeTax > 0 || localTax > 0;
+    var totalDeduct = insTotal + incomeTax + localTax;
+    var net = gross - totalDeduct;
+    var srcGross = row.srcGross !== '' && row.srcGross != null ? pNum(row.srcGross) : null;
+    var srcNet = row.srcNet !== '' && row.srcNet != null ? pNum(row.srcNet) : null;
+    return {
+      row: row, name: row.name || '', job: row.job || '', status: row.status || '재직', note: row.note || '',
+      weeklyHours: weekly, monthlyHours: monthlyHours, isFixed: isFixed, ratio: ratio,
+      base: base, meal: meal, duty: duty, risk: risk, service: service, family: family,
+      fixedMonthly: fixedMonthly, adequateMonthly: adequateMonthly, adequateApplicable: adequateApplicable,
+      fullGap: fullGap, gap: gap, ordinaryMonthly: ordinaryMonthly, hourlyOrdinary: hourlyOrdinary, hourlyForOt: hourlyForOt,
+      otHours: otHours, otPay: otPay, gross: gross, insYear: year, rates: rr, ins: ins, insTotal: insTotal,
+      incomeTax: incomeTax, localTax: localTax, hasTax: hasTax, totalDeduct: totalDeduct, net: net,
+      srcGross: srcGross, srcNet: srcNet
+    };
+  }
+
+  /* 탭5-3 연차휴가미사용수당 · 퇴직금 시뮬레이터 */
+  function leaveRetireCalc(x) {
+    x = x || {};
+    var FAIR = (window.GWHiringData && window.GWHiringData.FAIR) || {};
+    var ADQ = FAIR.adequateHourly2027 || 12626;
+    var rateIn = Math.max(0, pNum(x.hourlyRate));
+    var useAdequate = x.useAdequate !== false;
+    var hourly = useAdequate ? Math.max(rateIn, ADQ) : rateIn;
+    var weekly = Math.max(0, pNum(x.weeklyHours));
+    var workDays = Math.max(1, pNum(x.workDays) || 5);
+    var dailyHoursIn = Math.max(0, pNum(x.dailyHours));
+    var dailyAvg = dailyHoursIn > 0 ? dailyHoursIn : (weekly > 0 ? Math.round((weekly / workDays) * 10) / 10 : 0);
+    var unusedDays = Math.max(0, pNum(x.unusedDays));
+    var leavePay = Math.floor(hourly * dailyAvg * unusedDays);
+
+    var start = x.start || '', end = x.end || '';
+    var hasPeriod = !!(start && end && diffDays(start, end) >= 0);
+    var days = hasPeriod ? diffDays(start, end) + 1 : 0;
+    var cp = hasPeriod ? calendarPeriod(start, end) : null;
+    var months = cp ? cp.months : 0;
+    var remDays = cp ? cp.remainderDays : 0;
+    var yearOk = hasPeriod && months >= 12;
+    var weeklyAvg = Math.max(0, pNum(x.weeklyHours));
+    var hoursOk = weeklyAvg >= 15;
+    var eligible = yearOk && hoursOk;
+    var avgTotal = Math.max(0, pNum(x.avgWageTotal));
+    var autoAvgDays = 92;
+    if (hasPeriod) autoAvgDays = Math.max(1, diffDays(addMonths(addDays(end, 1), -3), addDays(end, 1)) || 92);
+    var avgDays = pNum(x.avgDays) > 0 ? pNum(x.avgDays) : autoAvgDays;
+    var avgDaily = avgDays > 0 ? avgTotal / avgDays : 0;
+    var ordinaryDailyHours = pNum(x.ordinaryDailyHours) > 0 ? pNum(x.ordinaryDailyHours) : (dailyAvg > 0 ? dailyAvg : 8);
+    var ordinaryDaily = hourly * ordinaryDailyHours;
+    var useOrdinary = ordinaryDaily > avgDaily;
+    var baseDaily = Math.max(avgDaily, ordinaryDaily);
+    var severance = eligible ? Math.floor(baseDaily * 30 * days / 365) : 0;
+    var yearsExact = hasPeriod ? months + remDays / 30 : 0;
+    return {
+      x: x, hourly: hourly, rateIn: rateIn, useAdequate: useAdequate, adequateApplied: useAdequate && hourly > rateIn,
+      weeklyHours: weekly, workDays: workDays, dailyAvg: dailyAvg, dailyHoursInput: dailyHoursIn,
+      unusedDays: unusedDays, leavePay: leavePay,
+      start: start, end: end, hasPeriod: hasPeriod, days: days, months: months, remDays: remDays, yearsExact: yearsExact,
+      yearOk: yearOk, hoursOk: hoursOk, eligible: eligible, weeklyAvg: weeklyAvg,
+      avgTotal: avgTotal, avgDays: avgDays, autoAvgDays: autoAvgDays, avgDaily: avgDaily,
+      ordinaryDailyHours: ordinaryDailyHours, ordinaryDaily: ordinaryDaily, useOrdinary: useOrdinary,
+      baseDaily: baseDaily, severance: severance
+    };
+  }
+
+  /* ============================ 탭6: 2027 공정수당·연차수당·주휴수당 계산기 ============================ */
+  function monthsLabel(m, d) { return m + '개월' + (d ? ' ' + d + '일' : ''); }
+
+  /* 탭6-1 한 명 통합 계산기 — 공정수당 · 적정임금 보전액 · 연차휴가미사용수당 · 초단시간 주휴·연차수당 */
+  function allowanceCalc(a) {
+    a = a || {};
+    var D = window.GWHiringData || {};
+    var FAIR = D.FAIR || {};
+    var ADQ = FAIR.adequateHourly2027 || 12626;
+    var start = a.start || '', end = a.end || '';
+    var valid = !!(start && end && diffDays(start, end) >= 0);
+    var weekly = Math.max(0, pNum(a.weeklyHours));
+    var pWh = Math.min(weekly, 40);
+    var workDays = Math.max(1, Math.floor(pNum(a.workDays) || 5));
+    var orgType = a.orgType === 'school' ? 'school' : 'institution';
+    var exitReason = a.exitReason || 'expire';
+    var monthlyHours = weekly > 0 ? Math.floor(weekly * 209 / 40) : 0;
+    var dailyAvg = workDays > 0 ? Math.round((weekly / workDays) * 10) / 10 : 0;
+
+    var cp = valid ? calendarPeriod(start, end) : null;
+    var months = cp ? cp.months : 0;
+    var remDays = cp ? cp.remainderDays : 0;
+    var totalDays = valid ? diffDays(start, end) + 1 : 0;
+    var prevM = Math.max(0, Math.floor(pNum(a.priorMonths)));
+    var prevD = Math.max(0, Math.floor(pNum(a.priorDays)));
+    var paidPrev = Math.max(0, pNum(a.prevPaid));
+    var combinedMonths = months + prevM;
+    var combinedDays = remDays + prevD;
+    while (combinedDays >= 30) { combinedMonths += 1; combinedDays -= 30; }
+    var hasPrior = (prevM + prevD) > 0;
+
+    /* 1) 공정수당 */
+    var allow = { eligible: false, amount: 0, totalAmount: 0, bracket: '', calc: '', reason: '', status: '', paidPrev: paidPrev, hasPrior: hasPrior };
+    if (!valid) { allow.status = 'invalid'; allow.reason = '계약 시작일·종료일을 입력하면 공정수당을 계산합니다.'; }
+    else if (end < '2027-01-01') { allow.status = 'before'; allow.reason = '마지막 근무일(' + fmtK(end) + ')이 2026. 12. 31. 이전이라 공정수당 지급 대상이 아닙니다. 퇴직 시점이 2027. 1. 1. 이후인 기간제 노동자부터 적용됩니다(1. 1. 퇴직이어도 12. 31.이 마지막 근무일이면 미대상).'; }
+    else if (exitReason === 'excluded') { allow.status = 'excluded'; allow.reason = '공정수당 비대상 — 무기계약직, 각종 대체인력(일급제·월급제), 정년퇴직 후 재취업한 만 60세 이상 단기근로자, 정규 교원 결원 일시 채용(시간강사 등), 용역업체 소속, 정책 사업(직접일자리 등)은 지급 대상이 아닙니다.'; }
+    else if (exitReason === 'resign_long') { allow.status = 'resign_long'; allow.reason = '근로계약이 1년 이상이었으나 임의 사직 등 퇴직으로 1년 미만 근무한 경우에는 공정수당을 지급하지 않습니다(지급 요령 Ⅲ.1).'; }
+    else if (exitReason === 'convert') { allow.status = 'convert'; allow.reason = '1년 이상 장기계약 전환 등으로 기존 근로계약이 계속 근로로 인정되어 퇴직금을 지급받는 경우에는 공정수당을 지급하지 않습니다(퇴직금 지급 대상).'; }
+    else if (months >= 12) { allow.status = 'long'; allow.reason = '근로계약 기간이 1년(12개월) 이상(' + monthsLabel(months, remDays) + ')이므로 공정수당 지급 대상이 아닙니다 — 퇴직금 지급 대상.'; }
+    else if (combinedMonths > 12) { allow.status = 'combined_long'; allow.reason = '연내 합산 기간이 ' + monthsLabel(combinedMonths, combinedDays) + '으로 12개월을 초과하여 공정수당 지급표 대상이 아닙니다 — 퇴직금 지급 대상 여부를 확인하세요.'; }
+    else {
+      allow.eligible = true;
+      var table = FAIR.allowanceTable || [];
+      var under1m = combinedMonths < 1;
+      if (under1m) {
+        var d = parseISO(end);
+        var dim = d ? daysInMonth(d.getFullYear(), d.getMonth()) : 30;
+        var raw = (FAIR.allowanceBaseUnder1Month || 382000) / dim * totalDays * (pWh / 40);
+        allow.totalAmount = trunc10(raw);
+        allow.bracket = '1개월 미만(2개월 미만 구간 일할계산)';
+        allow.calc = '(' + comma(FAIR.allowanceBaseUnder1Month || 382000) + '원 ÷ ' + dim + '일(마지막 근무일이 속한 달의 총일수) × ' + totalDays + '일)' + (pWh !== 40 ? ' × (' + pWh + '시간 ÷ 40시간)' : '') + ' = ' + comma(allow.totalAmount) + '원 (10원 미만 절사)';
+      } else {
+        var b = null;
+        for (var i = 0; i < table.length; i++) { if (combinedMonths < table[i].max) { b = table[i]; break; } }
+        if (!b) b = table[table.length - 1];
+        allow.totalAmount = Math.floor(b.amount * (pWh / 40));
+        allow.bracket = b.label;
+        allow.calc = comma(b.amount) + '원(1주 40시간 기준)' + (pWh !== 40 ? ' × (' + pWh + '시간 ÷ 40시간 = ' + Math.round(pWh / 40 * 100) + '%)' : '') + ' = ' + comma(allow.totalAmount) + '원' + (pWh !== 40 ? ' (원단위 절사)' : '');
+        if (hasPrior) allow.calc = '연내 합산 ' + monthsLabel(combinedMonths, combinedDays) + ' → ' + allow.calc;
+      }
+      allow.amount = Math.max(0, allow.totalAmount - paidPrev);
+      if (paidPrev > 0) allow.calc += ' · 기지급 ' + comma(paidPrev) + '원 차감 → 이번 지급 ' + comma(allow.amount) + '원';
+    }
+
+    /* 2) 2027년 적정임금 보전액 */
+    var payMode = a.payMode === 'monthly' ? 'monthly' : 'hourly';
+    var curHourly = Math.max(0, pNum(a.currentHourly));
+    var curMonthlyIn = Math.max(0, pNum(a.currentMonthly));
+    var curMonthly = payMode === 'monthly' ? curMonthlyIn : Math.round(curHourly * monthlyHours);
+    var adequateApplicable = exitReason !== 'excluded' && monthlyHours > 0 && (payMode === 'monthly' ? curMonthlyIn > 0 : curHourly > 0);
+    var adequateMonthly = monthlyHours > 0 ? trunc10(ADQ * monthlyHours) : 0;
+    var adequateGap = adequateApplicable ? Math.max(0, adequateMonthly - curMonthly) : 0;
+    var curHourlyEquiv = monthlyHours > 0 ? Math.floor(curMonthly / monthlyHours) : curHourly;
+    var effHourly = Math.max(ADQ, payMode === 'hourly' ? curHourly : curHourlyEquiv);
+    var adequate = {
+      applicable: adequateApplicable, monthlyHours: monthlyHours, adequateMonthly: adequateMonthly,
+      curMonthly: curMonthly, curHourlyEquiv: curHourlyEquiv, gap: adequateGap, effHourly: effHourly,
+      hourlyBelow: adequateApplicable && adequateGap > 0
+    };
+
+    /* 3) 연차휴가미사용수당 */
+    var unusedDays = Math.max(0, pNum(a.unusedDays));
+    var leavePay = trunc10(effHourly * dailyAvg * unusedDays);
+    var leave = { unusedDays: unusedDays, dailyAvg: dailyAvg, hourly: effHourly, pay: leavePay };
+
+    /* 4) 초단시간(주 15시간 미만) 주휴·연차수당 */
+    var isUltra = weekly > 0 && weekly < 15;
+    var ultraApplyFrom = orgType === 'school' ? '2027-03-01' : '2027-01-01';
+    var ultraApplied = valid && end >= ultraApplyFrom;
+    var ultraExcluded = exitReason === 'excluded';
+    var ultra = {
+      isUltra: isUltra, applyFrom: ultraApplyFrom, applied: ultraApplied, excluded: ultraExcluded,
+      dailyAvg: dailyAvg, rate: effHourly, ownRate: (payMode === 'hourly' ? curHourly : curHourlyEquiv) > ADQ,
+      weeklyPay: isUltra ? trunc10(effHourly * dailyAvg) : 0,
+      leavePay: isUltra ? trunc10(effHourly * dailyAvg * unusedDays) : 0
+    };
+
+    return {
+      a: a, valid: valid, start: start, end: end, totalDays: totalDays, months: months, remDays: remDays,
+      combinedMonths: combinedMonths, combinedDays: combinedDays, hasPrior: hasPrior,
+      weekly: weekly, pWh: pWh, workDays: workDays, dailyAvg: dailyAvg, monthlyHours: monthlyHours,
+      orgType: orgType, exitReason: exitReason, allow: allow, adequate: adequate, leave: leave, ultra: ultra,
+      timeline: {
+        applied2027: valid && end >= '2027-01-01',
+        ultraFrom: ultraApplyFrom
+      }
+    };
+  }
+
+  /* 탭6-2 주휴일·주휴수당 판정기 */
+  function weeklyHolidayCalc(w) {
+    w = w || {};
+    var FAIR = (window.GWHiringData && window.GWHiringData.FAIR) || {};
+    var ADQ = FAIR.adequateHourly2027 || 12626;
+    var hours = (w.hours || []).map(function (h) { return Math.max(0, pNum(h)); });
+    if (hours.length < 7) { for (var hi = hours.length; hi < 7; hi++) hours.push(0); }
+    var weekly = hours.reduce(function (s, h) { return s + h; }, 0);
+    var workDays = hours.filter(function (h) { return h > 0; }).length;
+    var start = w.start || '', end = w.end || '';
+    var hasRange = !!(start && end && diffDays(start, end) >= 0);
+    var weekLen = hasRange ? diffDays(start, end) + 1 : 0;
+    var holidayIso = '';
+    if (hasRange) {
+      for (var i = 0; i < Math.min(weekLen, 14); i++) {
+        var iso = addDays(start, i);
+        if (weekday(iso) === 0) { holidayIso = iso; break; }
+      }
+    }
+    var absentDays = Math.max(0, Math.floor(pNum(w.absentDays)));
+    var fullAttendance = absentDays === 0;
+    var kept = !!w.keptThroughHoliday;
+    var nextWeekWork = !!w.nextWeekWork;
+    var over15 = weekly >= 15;
+    var rateIn = Math.max(0, pNum(w.hourlyRate));
+    var useAdequate = w.useAdequate !== false;
+    var rate = useAdequate ? Math.max(rateIn, ADQ) : rateIn;
+    var dailyAvg = workDays > 0 ? Math.round((weekly / workDays) * 10) / 10 : 0;
+    var eligible = hasRange && over15 && fullAttendance && kept;
+    var pay = eligible ? trunc10(rate * dailyAvg) : 0;
+    var orgType = w.orgType === 'school' ? 'school' : 'institution';
+    var ultraFrom = orgType === 'school' ? '2027-03-01' : '2027-01-01';
+    var refIso = holidayIso || end || '';
+    var ultraApplied = !!refIso && refIso >= ultraFrom;
+    return {
+      w: w, hours: hours, weekly: weekly, workDays: workDays, start: start, end: end, hasRange: hasRange, weekLen: weekLen,
+      holidayIso: holidayIso, absentDays: absentDays, fullAttendance: fullAttendance, kept: kept, nextWeekWork: nextWeekWork,
+      over15: over15, rateIn: rateIn, useAdequate: useAdequate, rate: rate, dailyAvg: dailyAvg,
+      eligible: eligible, pay: pay, canStillPay: eligible || false,
+      isUltra: weekly > 0 && !over15, ultraFrom: ultraFrom, ultraApplied: ultraApplied, orgType: orgType,
+      ultraWeekly: (weekly > 0 && !over15) ? trunc10(rate * dailyAvg) : 0
+    };
+  }
+
+  /* 탭5-1 급여 명세 요약(인쇄·복사용 문서 모델) */
+  function buildPayrollSlip(c, org, monthLabel) {
+    var m = [];
+    m.push({ t: 'title', text: '교육공무직 급여 명세서' });
+    m.push({ t: 'sub', text: (org || '기관(학교)명') + (monthLabel ? ' · ' + monthLabel : '') + ' · ' + (c.job || '직종') + ' (' + (c.empType || '상시') + ') · 참고용' });
+    m.push({ t: 'table', widths: [24, 76], rowLabel: true, rows: [
+      ['기본급', comma(c.base) + '원'],
+      ['근속수당', comma(c.servicePay) + '원 (' + c.serviceYears + '년 × ' + comma(41000) + '원)'],
+      ['정액급식비', comma(c.meal) + '원'],
+      ['직무수당', comma(c.duty) + '원'],
+      ['위험수당', comma(c.risk) + '원'],
+      ['가족수당', comma(c.family) + '원 (배우자 ' + comma(c.spouse) + ' + 부양 ' + comma(c.dep) + ' + 자녀 ' + comma(c.ch1 + c.ch2 + c.ch3) + ' — 적정임금 산입 제외)'],
+      ['적정임금 보전액', c.adequateApplicable ? (comma(c.adequateGap) + '원 (적정임금 월 ' + comma(c.adequateMonthly) + '원 − 산입 월임금 ' + comma(c.fixedMonthly) + '원)') : '해당 없음'],
+      ['연장근로수당', comma(c.otPay) + '원 (' + comma(c.hourlyForOt) + '원 × 1.5 × ' + c.otHours + '시간)'],
+      ['지급 합계', comma(c.gross) + '원'],
+      ['국민연금', comma(c.ins.pension) + '원 (' + c.insYear + '년 ' + c.rates.pension + '%)'],
+      ['건강보험', comma(c.ins.health) + '원 (' + c.rates.health + '%)'],
+      ['장기요양보험', comma(c.ins.ltc) + '원 (' + c.rates.ltc + '%)'],
+      ['고용보험', comma(c.ins.employment) + '원 (' + c.rates.employment + '%)'],
+      ['소득세', comma(c.tax) + '원'],
+      ['지방소득세', comma(c.localTax) + '원'],
+      ['공제 합계', comma(c.totalDeduct) + '원'],
+      ['실수령액', comma(c.net) + '원']
+    ] });
+    m.push({ t: 'p', text: '○ 주 소정근로시간 ' + comma(c.weeklyHours) + '시간 · 월 임금 산정시간 ' + comma(c.monthlyHours) + '시간 · 통상시급(적정임금 반영) ' + comma(c.hourlyForOt) + '원' });
+    m.push({ t: 'p', text: '○ 소득세 안내: ' + c.taxNote });
+    m.push({ t: 'small', text: '4대보험료는 ' + c.insYear + '년 근로자 부담 요율(국민연금 ' + c.rates.pension + '%·건강보험 ' + c.rates.health + '%·장기요양 ' + c.rates.ltc + '%·고용보험 ' + c.rates.employment + '%)에 지급 합계를 곱한 간이 계산이며, 실제 고지액은 공단 고지액(보수월액·기준소득월액)을 우선 확인하세요. 기본급·수당은 2026년 보수 기준 참고값(2027년 집단임금교섭 확정 전)입니다. 모든 계산·문서 생성은 브라우저 안에서만 처리되었습니다.' });
+    return m;
+  }
+
   window.GWDoc = {
     escHtml: escHtml, escXml: escXml,
     calendarMonths: calendarMonths, calendarPeriod: calendarPeriod, monthsAtLeast: monthsAtLeast, calendarMonthsExact: calendarMonthsExact,
@@ -3065,6 +3452,9 @@
     buildNeulbomNotice: buildNeulbomNotice, buildNeulbomEval: buildNeulbomEval,
     fairStaffCalc: fairStaffCalc, buildFairGuide: buildFairGuide, workDayCount: workDayCount,
     substituteCalc: substituteCalc, buildSubNotice: buildSubNotice, buildSubContract: buildSubContract,
-    buildSubAppoint: buildSubAppoint, buildSubRelease: buildSubRelease, buildSubPayReq: buildSubPayReq, buildSubForm: buildSubForm
+    buildSubAppoint: buildSubAppoint, buildSubRelease: buildSubRelease, buildSubPayReq: buildSubPayReq, buildSubForm: buildSubForm,
+    payrollMonthlyHours: payrollMonthlyHours, payrollInsuranceYear: payrollInsuranceYear, payrollCalc: payrollCalc,
+    payrollBatchRowCalc: payrollBatchRowCalc, leaveRetireCalc: leaveRetireCalc, buildPayrollSlip: buildPayrollSlip,
+    allowanceCalc: allowanceCalc, weeklyHolidayCalc: weeklyHolidayCalc
   };
 })();

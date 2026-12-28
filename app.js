@@ -295,7 +295,7 @@
   /* =====================================================================
      상태
      ===================================================================== */
-  var S = { tab: 'teacher', tSub: 'basic', sSub: 'org', teacher: null, staff: null, neulbom: null, substitute: null };
+  var S = { tab: 'teacher', tSub: 'basic', sSub: 'org', teacher: null, staff: null, neulbom: null, substitute: null, payroll: null, allowance: null };
   var lastTeacherModels = { contract: [], payslip: [] };
   var lastStaffModels = { plan: [], notice: [], draft: '', contract: [], pledge: [], disq: [], exclusion: [], fair: [] };
 
@@ -394,7 +394,7 @@
      (근로자·강사 성명·생년월일·주소·연락처 등 개인정보는 저장하지 않는다)
      ===================================================================== */
   var SCHOOL_INPUT_SELECTORS = {
-    schoolName: ['#tab-teacher [data-tf="schoolName"]', '#tab-staff [data-sf="org"]', '#tab-neulbom [data-nbf="org"]', '#tab-substitute [data-subf="org"]'],
+    schoolName: ['#tab-teacher [data-tf="schoolName"]', '#tab-staff [data-sf="org"]', '#tab-neulbom [data-nbf="org"]', '#tab-substitute [data-subf="org"]', '#tab-payroll [data-pf="org"]'],
     schoolAddress: ['#tab-teacher [data-tf="schoolAddress"]', '#tab-staff [data-sf="orgAddr"]', '#tab-staff [data-scf="orgAddr"]', '#tab-neulbom [data-nbf="orgAddr"]', '#tab-substitute [data-subf="orgAddr"]'],
     schoolPhone: ['#tab-teacher [data-tf="schoolPhone"]', '#tab-staff [data-sf="phone"]', '#tab-staff [data-scf="orgPhone"]', '#tab-neulbom [data-nbf="orgPhone"]', '#tab-substitute [data-subf="orgPhone"]'],
     headTitle: ['#tab-teacher [data-tf="headTitle"]', '#tab-staff [data-sf="headTitle"]', '#tab-neulbom [data-nbf="headTitle"]', '#tab-substitute [data-subf="headTitle"]']
@@ -421,7 +421,7 @@
   /* 메모리 상태(세 탭)에 공통 학교정보를 반영 */
   function applySchoolInfo(info) {
     if (!info) return;
-    var T = S.teacher, s = S.staff, n = S.neulbom, u = S.substitute, sc = s && s.sc;
+    var T = S.teacher, s = S.staff, n = S.neulbom, u = S.substitute, sc = s && s.sc, pr = S.payroll;
     if (info.schoolName != null) {
       var newOrg = String(info.schoolName);
       if (s) {
@@ -433,6 +433,7 @@
       if (T) T.schoolName = newOrg;
       if (n) n.org = newOrg;
       if (u) u.org = newOrg;
+      if (pr) { pr.org = newOrg; if (pr.one) pr.one.org = newOrg; }
     }
     if (info.schoolAddress != null) {
       var addr = String(info.schoolAddress);
@@ -481,6 +482,7 @@
     if (S.staff && el('s-doc-preview')) refreshStaff({});
     if (S.neulbom && el('nb-doc-preview')) renderNeulbomSummary();
     if (S.substitute && el('sub-doc-preview')) renderSubstitute();
+    if (S.payroll && el('pr-one-result')) renderPayrollOne();
   }
   function scheduleSchoolViews() {
     if (schoolRefreshTimer) clearTimeout(schoolRefreshTimer);
@@ -4500,6 +4502,1146 @@
   }
 
   /* =====================================================================
+     탭5 — 교육공무직·특수운영직군 급여 계산기 (한 명 · 엑셀 일괄 · 연차/퇴직금)
+     · 학교명(org)만 공통 학교정보 localStorage(gwhub.school.v1)에 저장
+     · 직원 성명·급여액 등 나머지 입력은 localStorage에 저장하지 않는다.
+     ===================================================================== */
+  var PR = D.PAYROLL;
+  var PAYROLL_WEEK_PRESETS = [40, 30, 25, 20, 15];
+  var PRB_FIELD_LABEL = { name: '성명', job: '직종', base: '기본급', meal: '정액급식비', family: '가족수당', duty: '직무수당', risk: '위험수당', service: '근속수당', gross: '월급여합계', net: '실수령액', incomeTax: '소득세', localTax: '지방소득세', weekly: '주 소정근로시간', fixed: '기간제 여부', note: '비고' };
+  var PRB_OUT_COLUMNS = ['연번', '성명', '직종', '기본급', '정액급식비', '가족수당', '직무수당', '위험수당', '근속수당', '적정임금 보전액', '연장근로수당', '지급 합계', '국민연금', '건강보험', '장기요양', '고용보험', '소득세', '지방소득세', '공제 합계', '실수령액', '비고'];
+  var lastPayrollCalc = null;
+  var lastLeaveCalc = null;
+
+  function findPayrollJob(name) {
+    for (var i = 0; i < PR.jobs.length; i++) if (PR.jobs[i].name === name) return PR.jobs[i];
+    return PR.jobs[0];
+  }
+  function defaultPayroll() {
+    var job = findPayrollJob('교무행정사');
+    return {
+      sub: 'one',
+      org: '만천초등학교',
+      one: {
+        org: '만천초등학교', job: job.name, empType: '상시', payType: 'auto', payMonth: TODAY.slice(0, 7),
+        basePay: job.base, weeklyHours: job.weekly, serviceYears: '', meal: PR.mealMonthly, duty: 0, risk: job.risk,
+        famSpouse: false, famDep: '', famChild1: false, famChild2: false, famChild3: '',
+        isFixedTerm: true, otHours: '',
+        insYear: 'auto', taxMode: 'table', taxTableAmount: '', taxManual: '', localTaxManual: ''
+      },
+      batch: {
+        month: TODAY.slice(0, 7), insYear: 'auto', defWeekly: 40, defFixed: true,
+        headers: [], headerRow: -1, aoa: null, mapping: {}, rows: [], fileName: '', sheetName: '', sample: false,
+        neis: null
+      },
+      lf: {
+        hourlyRate: 10700, useAdequate: true, weeklyHours: 40, workDays: 5, dailyHours: '', unusedDays: '',
+        start: '2027-01-01', end: '2027-12-31', avgWageTotal: '', avgDays: '', ordinaryDailyHours: 8
+      }
+    };
+  }
+
+  function prOpts(list, cur) {
+    return list.map(function (o) {
+      return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+    }).join('');
+  }
+  function prField(label, key, opt) {
+    opt = opt || {};
+    var v = getPath(S.payroll.one, key); if (v == null) v = '';
+    var cls = 'field ' + (opt.opt ? 'opt' : 'req') + (opt.span ? ' span-' + opt.span : '');
+    var attrs = opt.attrs || '';
+    if (opt.select) return '<label class="' + cls + '"><span>' + label + '</span><select data-pf="' + key + '"' + attrs + '>' + prOpts(opt.select, v) + '</select></label>';
+    return '<label class="' + cls + '"><span>' + label + (opt.ls ? ' <small class="ls-badge">브라우저에 자동 저장됨</small>' : '') + '</span><input type="' + (opt.type || 'text') + '" data-pf="' + key + '" value="' + esc(v) + '"' + (opt.ph ? ' placeholder="' + esc(opt.ph) + '"' : '') + attrs + '></label>';
+  }
+  function prCheck(label, key, small) {
+    var v = getPath(S.payroll.one, key);
+    return '<label class="check-line-block"><input type="checkbox" data-pf="' + key + '"' + (v ? ' checked' : '') + '><span><b>' + label + '</b>' + (small ? '<small>' + small + '</small>' : '') + '</span></label>';
+  }
+  function lfField(label, key, opt) {
+    opt = opt || {};
+    var v = S.payroll.lf[key]; if (v == null) v = '';
+    var cls = 'field ' + (opt.opt ? 'opt' : 'req') + (opt.span ? ' span-' + opt.span : '');
+    var attrs = opt.attrs || '';
+    return '<label class="' + cls + '"><span>' + label + '</span><input type="' + (opt.type || 'number') + '" data-lf="' + key + '" value="' + esc(v) + '"' + (opt.ph ? ' placeholder="' + esc(opt.ph) + '"' : '') + attrs + '></label>';
+  }
+
+  function payrollShellHtml() {
+    var jobOpts = PR.jobs.map(function (j) { return [j.name, j.name + (j.type ? ' · ' + j.type : '') + (j.total ? ' (참고 ' + commaJs(j.total) + '원)' : '')]; });
+    var wkBtns = PAYROLL_WEEK_PRESETS.map(function (h) { return '<button type="button" class="btn xs" data-pr-wk="' + h + '">주 ' + h + '시간</button>'; }).join('');
+    return '' +
+      '<div class="subtabs" id="pr-subnav">' +
+      '  <button type="button" class="chip active" data-pr-sub="one">1 한 명 급여 계산</button>' +
+      '  <button type="button" class="chip" data-pr-sub="batch">2 여러 명 엑셀 급여 · 나이스 대조</button>' +
+      '  <button type="button" class="chip" data-pr-sub="retire">3 연차수당 · 퇴직금</button>' +
+      '</div>' +
+
+      /* ---------- 5-1 한 명 ---------- */
+      '<div class="subpanel" data-pr-sub="one" id="pr-panel-one">' +
+      '  <div class="card">' +
+      '    <div class="card-head"><h2><span class="step-no">5</span>교육공무직·특수운영직군 한 명 급여 계산기</h2><span class="count-badge" id="pr-one-badge"></span></div>' +
+      '    <p class="hint">근거: <b>' + esc(PR.basis) + '</b>. ' + esc(PR.note2026) + ' 입력한 내용은 서버·AI로 전송되지 않고 이 브라우저 안에서만 계산됩니다. <b>학교명</b>만 공통 학교정보(<code>localStorage</code> <code>gwhub.school.v1</code>)에 저장되며 직원 정보·급여액은 저장하지 않습니다.</p>' +
+      '    <div class="form-grid cols-4">' +
+             prField('학교명(기관명)', 'org', { span: 2, ls: true, ph: '예: 만천초등학교' }) +
+             prField('직종', 'job', { select: jobOpts }) +
+             prField('임용구분', 'empType', { select: [['상시', '상시'], ['비상시', '비상시(방학 중 비근무 등)']] }) +
+             prField('보수 유형 (기본급 참고값 프리셋)', 'payType', { select: PR.payTypes.map(function (t) { return [t.key, t.label]; }) }) +
+             prField('기본급 (월, 원 — 직접 수정 가능)', 'basePay', { type: 'number', attrs: ' min="0" step="1000"' }) +
+             prField('주 소정근로시간 (시간)', 'weeklyHours', { type: 'number', attrs: ' min="0" max="52" step="1"' }) +
+             prField('근속연수 (년 — 근속수당 41,000원/년, 상한 24년)', 'serviceYears', { type: 'number', opt: true, attrs: ' min="0" max="30" step="1"', ph: '예: 3' }) +
+             prField('지급 연월', 'payMonth', { type: 'month' }) +
+             prField('정액급식비 (월, 원)', 'meal', { type: 'number', attrs: ' min="0" step="1000"' }) +
+             prField('직무수당 (월, 원)', 'duty', { type: 'number', opt: true, attrs: ' min="0" step="1000"' }) +
+             prField('위험수당 (월, 원 — 조리직 등)', 'risk', { type: 'number', opt: true, attrs: ' min="0" step="1000"' }) +
+             prField('4대보험 요율 기준 연도', 'insYear', { select: [['auto', '자동 (지급 연월 연도)'], ['2026', '2026년 (국민연금 4.75% · 장기요양 0.4724%)'], ['2027', '2027년 (국민연금 5.0% · 장기요양 0.4997%)']] }) +
+             prField('소득세 방식', 'taxMode', { select: [['table', '간이세액표 금액 입력 (권장)'], ['manual', '수기 입력 (소득세·지방소득세 직접)'], ['none', '원천징수 안 함']] }) +
+             prField('간이세액표 월 소득세액 (원 — 간이 방식)', 'taxTableAmount', { type: 'number', opt: true, attrs: ' min="0" step="10"', ph: '홈택스 간이세액표 확인값' }) +
+             prField('연장근로 시간 (선택 — 통상시급 × 1.5)', 'otHours', { type: 'number', opt: true, attrs: ' min="0" step="0.5"' }) +
+             prField('소득세 (원 — 수기 방식)', 'taxManual', { type: 'number', opt: true, attrs: ' min="0" step="10"' }) +
+             prField('지방소득세 (원 — 수기 방식)', 'localTaxManual', { type: 'number', opt: true, attrs: ' min="0" step="10"' }) +
+      '    </div>' +
+      '    <div class="row-inline" style="margin-top:-4px"><span class="ex-lbl">주 소정근로시간 빠른 선택</span><div class="btn-row">' + wkBtns + '</div></div>' +
+      '    <div class="form-grid cols-4">' +
+             prField('부양가족 수 (자녀 외, 1인당 20,000원)', 'famDep', { type: 'number', opt: true, attrs: ' min="0" step="1"' }) +
+             prField('자녀 — 셋째 이상 인원 (1인당 120,000원)', 'famChild3', { type: 'number', opt: true, attrs: ' min="0" step="1"' }) +
+      '    </div>' +
+      '    <div class="check-grid">' +
+             prCheck('배우자 있음 (가족수당 월 40,000원)', 'famSpouse', '가족수당은 적정임금(최저임금 해당 항목) 산입 제외입니다.') +
+             prCheck('자녀 — 첫째 (월 50,000원)', 'famChild1', '') +
+             prCheck('자녀 — 둘째 (월 80,000원)', 'famChild2', '') +
+             prCheck('기간제(1년 미만 등) — 2027년 적정임금 보전액 자동 계산', 'isFixedTerm', '모든 기간제 노동자가 대상입니다(1년 미만 여부 무관 · 무기계약 직종은 체크 해제).') +
+      '    </div>' +
+      '    <p class="hint">' + esc(PR.familyNote) + '</p>' +
+      '    <div id="pr-one-result"></div>' +
+      '  </div>' +
+      '</div>' +
+
+      /* ---------- 5-2 여러 명 엑셀 ---------- */
+      '<div class="subpanel hidden" data-pr-sub="batch" id="pr-panel-batch">' +
+      '  <div class="card">' +
+      '    <div class="card-head"><h2><span class="step-no">5</span>여러 명 엑셀 급여 생성 · 나이스 대조</h2><span class="count-badge" id="prb-badge">데이터 없음</span></div>' +
+      '    <p class="hint">지난달 <b>급여 지급내역서(.xlsx/.xls/.csv)</b>를 올리면 머리글(<b>성명 · 기본급 · 월급여합계</b> 등)을 자동으로 찾아 열을 연결합니다. 파일은 <b>이 브라우저 안에서만</b> 읽으며 서버·localStorage에 저장하지 않습니다. 처음이면 <b>가명 예시 데이터</b>로 먼저 눌러 보세요.</p>' +
+      '    <div class="btn-row" style="margin-bottom:8px">' +
+      '      <button type="button" class="btn accent" id="prb-sample">🧪 가명 예시 데이터 불러오기</button>' +
+      '      <label class="btn">📂 지난달 급여 지급내역서 올리기<input type="file" id="prb-file" accept=".xlsx,.xls,.csv" style="display:none"></label>' +
+      '      <button type="button" class="btn sm" id="prb-clear">표 비우기</button>' +
+      '    </div>' +
+      '    <div id="prb-file-status" class="hint"></div>' +
+      '    <div id="prb-map"></div>' +
+      '    <div class="form-grid cols-4">' +
+      '      <label class="field opt"><span>지급 연월</span><input type="month" data-prb="month" value="' + esc(S.payroll.batch.month) + '"></label>' +
+      '      <label class="field opt"><span>4대보험 요율 연도</span><select data-prb="insYear">' + prOpts([['auto', '자동 (지급 연월 연도)'], ['2026', '2026년'], ['2027', '2027년']], S.payroll.batch.insYear) + '</select></label>' +
+      '      <label class="field opt"><span>파일에 주 소정근로시간 열이 없을 때 기본값 (시간)</span><input type="number" data-prb="defWeekly" min="0" max="52" step="1" value="' + num(S.payroll.batch.defWeekly) + '"></label>' +
+      '      <label class="check-line-block" style="margin-top:22px"><input type="checkbox" data-prb="defFixed"' + (S.payroll.batch.defFixed ? ' checked' : '') + '><span><b>파일에 기간제 여부 열이 없을 때 기간제로 간주</b><small>적정임금 보전액 자동 반영</small></span></label>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div class="card" id="prb-edit-card">' +
+      '    <h3>이번 달 특이사항 (행마다 수정)</h3>' +
+      '    <p class="hint">상태(신규·퇴직)를 고르고 <b>비율(%)</b>로 일할 계산(예: 15일 근무 / 30일 = 50%), <b>연장(h)</b>을 넣으면 <b>적정임금 반영 통상시급</b> 기준으로 연장근로수당을 간이 계산합니다. 적정임금 보전액과 4대보험은 자동으로 다시 계산됩니다.</p>' +
+      '    <div class="table-scroll"><table class="grid-table" id="prb-edit-table"></table></div>' +
+      '  </div>' +
+      '  <div class="card">' +
+      '    <div class="card-head"><h2>생성된 급여 표</h2><span class="count-badge" id="prb-gross-badge"></span></div>' +
+      '    <div class="summary-cards" id="prb-summary"></div>' +
+      '    <div class="table-scroll"><table class="grid-table" id="prb-out-table"></table></div>' +
+      '    <div class="btn-row" style="margin-top:10px">' +
+      '      <button type="button" class="btn primary" id="prb-copy-tsv">📋 엑셀 표 복사 (TSV)</button>' +
+      '      <button type="button" class="btn accent" id="prb-dl-xlsx">📥 .xlsx 다운로드</button>' +
+      '      <button type="button" class="btn" id="prb-copy-change">📋 변동 내역 요약 복사</button>' +
+      '    </div>' +
+      '    <label class="field opt" style="margin-top:8px"><span>엑셀 표(TSV) — 그대로 선택해 복사해도 됩니다</span><textarea id="prb-tsv" rows="6" readonly></textarea></label>' +
+      '    <h3>변동 내역 요약</h3>' +
+      '    <pre id="prb-change" class="draft-pre"></pre>' +
+      '  </div>' +
+      '  <div class="card" id="prb-neis-card">' +
+      '    <h2><span class="step-no">5</span>나이스 급여대장 대조 <small class="muted">(선택)</small></h2>' +
+      '    <p class="hint">나이스 <b>급여대장(엑셀)</b>을 올리면 위에서 생성한 급여 표와 <b>성명 + 금액</b> 기준으로 비교하여 차액을 표시합니다. 불일치 행은 빨간색으로 표시됩니다. 나이스 금액 열에는 생성 표의 <b>지급 합계</b>에 해당하는 열(예: 월급여합계·지급합계)을 고르세요.</p>' +
+      '    <div class="btn-row" style="margin-bottom:8px">' +
+      '      <label class="btn">📂 나이스 급여대장 올리기<input type="file" id="prb-neis-file" accept=".xlsx,.xls,.csv" style="display:none"></label>' +
+      '    </div>' +
+      '    <div id="prb-neis-status" class="hint"></div>' +
+      '    <div id="prb-neis-cols" class="form-grid cols-2"></div>' +
+      '    <div id="prb-neis-result"></div>' +
+      '  </div>' +
+      '</div>' +
+
+      /* ---------- 5-3 연차·퇴직금 ---------- */
+      '<div class="subpanel hidden" data-pr-sub="retire" id="pr-panel-retire">' +
+      '  <div class="card">' +
+      '    <div class="card-head"><h2><span class="step-no">5</span>연차휴가미사용수당 계산</h2><span class="count-badge" id="lf-leave-badge"></span></div>' +
+      '    <p class="hint">통상시급(적정임금 반영 여부 선택) × 1일 평균 근로시간 × 미사용 일수 — <b>원 단위 절사</b>. 2027년 적정임금은 최저임금 10,700원의 118%, 시급 <b>12,626원</b>이며 적정임금 보전액은 통상임금에 해당합니다(2027. 1. 1.부터 적용). 연차휴가는 청구권을 먼저 보장한 뒤 미사용분을 보상하며 퇴직일로부터 14일 이내 지급합니다.</p>' +
+      '    <div class="form-grid cols-4">' +
+             lfField('통상시급 (원)', 'hourlyRate', { attrs: ' min="0" step="10"' }) +
+             lfField('주 소정근로시간 (시간)', 'weeklyHours', { attrs: ' min="0" max="52" step="1"' }) +
+             lfField('주 근로일수 (일)', 'workDays', { attrs: ' min="1" max="7" step="1"' }) +
+             lfField('1일 평균 근로시간 (비우면 주 시간 ÷ 근로일수)', 'dailyHours', { opt: true, attrs: ' min="0" step="0.1"', ph: '자동' }) +
+             lfField('미사용 연차일수 (일)', 'unusedDays', { attrs: ' min="0" step="0.5"' }) +
+      '    </div>' +
+      '    <div class="check-grid">' +
+      '      <label class="check-line-block"><input type="checkbox" data-lf="useAdequate"' + (S.payroll.lf.useAdequate ? ' checked' : '') + '><span><b>적정임금 반영 — 시급이 12,626원보다 낮으면 12,626원 적용</b><small>공정수당·적정임금 지급 요령: 적정임금보다 높은 시급이면 해당 시급 적용</small></span></label>' +
+      '    </div>' +
+      '    <div id="lf-leave-result"></div>' +
+      '  </div>' +
+      '  <div class="card">' +
+      '    <div class="card-head"><h2><span class="step-no">5</span>퇴직금 시뮬레이터</h2><span class="count-badge" id="lf-retire-badge"></span></div>' +
+      '    <p class="hint">지급 요건: <b>계속근로기간 1년 이상</b> + <b>4주 평균 1주 소정근로시간 15시간 이상</b>(「근로자퇴직급여 보장법」). 퇴직금 = 1일 평균임금(퇴직 전 3개월 임금 총액 ÷ 그 기간의 총일수) × 30일 × (계속근로일수 ÷ 365). <b>통상임금이 평균임금보다 크면 통상임금을 적용</b>합니다(근로기준법 제2조). 계속근로기간은 종료일(퇴직일) 포함 달력상 개월로 계산합니다(2027-01-01~12-31 = 12개월).</p>' +
+      '    <div class="form-grid cols-4">' +
+             lfField('계속근로 시작일', 'start', { type: 'date' }) +
+             lfField('종료일 (퇴직일)', 'end', { type: 'date' }) +
+             lfField('4주 평균 1주 소정근로시간 (시간)', 'weeklyHours', { attrs: ' min="0" max="52" step="1"' }) +
+             lfField('1일 통상임금 산정 시간 (시간)', 'ordinaryDailyHours', { attrs: ' min="0" max="24" step="0.5"' }) +
+             lfField('퇴직 전 3개월 임금 총액 (원)', 'avgWageTotal', { opt: true, attrs: ' min="0" step="1000"', ph: '예: 7,916,490' }) +
+             lfField('3개월 총일수 (비우면 자동)', 'avgDays', { opt: true, attrs: ' min="1" max="100" step="1"', ph: '자동 (약 92일)' }) +
+      '    </div>' +
+      '    <div id="lf-retire-result"></div>' +
+      '  </div>' +
+      '</div>';
+  }
+
+  function payrollSlipText(c) {
+    var pr = S.payroll.one;
+    var L = [];
+    L.push('[교육공무직 급여 명세 요약 — 참고용]');
+    L.push('기관(학교): ' + (S.payroll.org || pr.org || '') + (pr.payMonth ? ' · 지급 연월 ' + pr.payMonth : ''));
+    L.push('직종: ' + c.job + ' (' + c.empType + ') · 주 ' + c.weeklyHours + '시간 · 월 임금 산정시간 ' + c.monthlyHours + '시간');
+    L.push('');
+    L.push('── 지급 항목 ──');
+    L.push('기본급: ' + commaJs(c.base) + '원');
+    L.push('근속수당: ' + commaJs(c.servicePay) + '원 (' + c.serviceYears + '년)');
+    L.push('정액급식비: ' + commaJs(c.meal) + '원');
+    L.push('직무수당: ' + commaJs(c.duty) + '원');
+    L.push('위험수당: ' + commaJs(c.risk) + '원');
+    L.push('가족수당: ' + commaJs(c.family) + '원 (적정임금 산입 제외)');
+    L.push('적정임금 보전액: ' + commaJs(c.adequateGap) + '원' + (c.adequateApplicable ? '' : ' (기간제 아님)'));
+    L.push('연장근로수당: ' + commaJs(c.otPay) + '원 (' + commaJs(c.hourlyForOt) + '원 × 1.5 × ' + c.otHours + '시간)');
+    L.push('지급 합계: ' + commaJs(c.gross) + '원');
+    L.push('');
+    L.push('── 공제 항목 (' + c.insYear + '년 근로자 부담 요율 · 지급 합계 기준 간이 계산) ──');
+    L.push('국민연금 (' + c.rates.pension + '%): ' + commaJs(c.ins.pension) + '원');
+    L.push('건강보험 (' + c.rates.health + '%): ' + commaJs(c.ins.health) + '원');
+    L.push('장기요양보험 (' + c.rates.ltc + '%): ' + commaJs(c.ins.ltc) + '원');
+    L.push('고용보험 (' + c.rates.employment + '%): ' + commaJs(c.ins.employment) + '원');
+    L.push('소득세: ' + commaJs(c.tax) + '원 · 지방소득세: ' + commaJs(c.localTax) + '원');
+    L.push('공제 합계: ' + commaJs(c.totalDeduct) + '원');
+    L.push('');
+    L.push('실수령액: ' + commaJs(c.net) + '원');
+    L.push('통상시급(적정임금 반영): ' + commaJs(c.hourlyForOt) + '원 · 소득세 안내: ' + c.taxNote);
+    L.push('※ 기본급·수당은 2026년 보수 기준 참고값(2027년 집단임금교섭 확정 전)이며, 실제 4대보험료는 공단 고지액(보수월액·기준소득월액)을 우선 확인하세요.');
+    return L.join('\n');
+  }
+
+  function renderPayrollOne() {
+    var box = el('pr-one-result');
+    if (!box || !S.payroll) return;
+    var c = DOC.payrollCalc(S.payroll.one);
+    lastPayrollCalc = c;
+    var badge = el('pr-one-badge');
+    if (badge) badge.textContent = c.job + ' · ' + c.empType + ' · 월 ' + c.monthlyHours + '시간';
+    var html = '';
+    html += '<div class="summary-cards cols-2x">' +
+      '<div class="sum-card pay"><span>지급 합계</span><strong id="pr-gross">' + commaJs(c.gross) + '원</strong><small>기본급 ' + commaJs(c.base) + ' + 수당 ' + commaJs(c.grossFixed - c.base) + ' + 보전 ' + commaJs(c.adequateGap) + ' + 연장 ' + commaJs(c.otPay) + '</small></div>' +
+      '<div class="sum-card deduct"><span>공제 합계 (' + c.insYear + '년 요율)</span><strong id="pr-deduct">' + commaJs(c.totalDeduct) + '원</strong><small>4대보험 ' + commaJs(c.insTotal) + ' + 소득세 ' + commaJs(c.tax) + ' + 지방소득세 ' + commaJs(c.localTax) + '</small></div>' +
+      '<div class="sum-card net"><span>실수령액</span><strong id="pr-net">' + commaJs(c.net) + '원</strong><small>지급 합계 − 공제 합계</small></div>' +
+      '<div class="sum-card pay"><span>통상시급 (적정임금 반영)</span><strong id="pr-hourly">' + commaJs(c.hourlyForOt) + '원</strong><small>산입 월임금 ' + commaJs(c.fixedMonthly) + ' + 보전 ' + commaJs(c.adequateGap) + ' = ' + commaJs(c.ordinaryMonthly) + '원 ÷ ' + commaJs(c.monthlyHours) + '시간</small></div>' +
+      '<div class="sum-card deduct"><span>2027년 적정임금 보전액 (월)</span><strong id="pr-gap">' + (c.adequateApplicable ? commaJs(c.adequateGap) + '원' : '해당 없음') + '</strong><small>' + (c.adequateApplicable ? '적정임금 월 ' + commaJs(c.adequateMonthly) + '원 vs 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원' : '기간제를 체크하면 자동 계산 — 모든 기간제 대상') + '</small></div>' +
+      '<div class="sum-card net"><span>월 임금 산정시간</span><strong id="pr-mhours">' + commaJs(c.monthlyHours) + '시간</strong><small>주 ' + c.weeklyHours + '시간 × 209 ÷ 40 (원 미만 절사) · 특수운영직군 시간별 표 반영</small></div>' +
+      '</div>';
+    if (c.isFixedTerm) {
+      if (c.base <= 0) html += '<div class="banner warn" id="pr-adequate-banner"><b>기본급을 입력하세요.</b> 기본급이 0원이면 적정임금 보전액을 계산하지 않습니다.</div>';
+      else if (c.adequateGap > 0) html += '<div class="banner warn" id="pr-adequate-banner"><b>2027년 적정임금 보전액 ' + commaJs(c.adequateGap) + '원:</b> 적정임금 월액 ' + commaJs(c.adequateMonthly) + '원(시급 12,626원 × ' + commaJs(c.monthlyHours) + '시간) − 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원(기본급 ' + commaJs(c.base) + ' + 근속수당 ' + commaJs(c.servicePay) + ' + 정액급식비 ' + commaJs(c.meal) + ' + 직무수당 ' + commaJs(c.duty) + ' + 위험수당 ' + commaJs(c.risk) + '). <b>가족수당 ' + commaJs(c.family) + '원은 산입하지 않았습니다.</b> 보전액은 통상임금에 해당합니다.</div>';
+      else html += '<div class="banner ok" id="pr-adequate-banner"><b>2027년 적정임금 이상:</b> 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원 ≥ 적정임금 월액 ' + commaJs(c.adequateMonthly) + '원 — 보전액 없음. (가족수당 ' + commaJs(c.family) + '원은 산정에서 제외)</div>';
+    } else {
+      html += '<div class="banner info" id="pr-adequate-banner"><b>적정임금:</b> 기간제가 아니므로 2027년 적정임금 보전 대상이 아닙니다(공공부문 직접고용 기간제 노동자 대상). 「기간제」를 체크하면 보전액을 자동 계산합니다.</div>';
+    }
+
+    html += '<div class="table-scroll"><table class="grid-table" id="pr-pay-table"><thead><tr><th>구분</th><th>항목</th><th>산정 기준</th><th class="num">금액</th></tr></thead><tbody>' +
+      '<tr><td rowspan="9">지급</td><td>기본급</td><td>' + esc(c.job) + ' · ' + esc(c.empType) + ' · 2026년 보수 기준 참고값(수정 가능)</td><td class="num">' + commaJs(c.base) + '원</td></tr>' +
+      '<tr><td>근속수당</td><td>' + c.serviceYears + '년 × 41,000원 (상한 24년)</td><td class="num">' + commaJs(c.servicePay) + '원</td></tr>' +
+      '<tr><td>정액급식비</td><td>월 ' + commaJs(PR.mealMonthly) + '원 기준(수정 가능)</td><td class="num">' + commaJs(c.meal) + '원</td></tr>' +
+      '<tr><td>직무수당</td><td>직접 입력</td><td class="num">' + commaJs(c.duty) + '원</td></tr>' +
+      '<tr><td>위험수당</td><td>조리직 등 — 직접 입력</td><td class="num">' + commaJs(c.risk) + '원</td></tr>' +
+      '<tr><td>가족수당</td><td>배우자 ' + commaJs(c.spouse) + ' + 부양가족 ' + commaJs(c.dep) + ' + 자녀 ' + commaJs(c.ch1 + c.ch2 + c.ch3) + ' <b>(적정임금 산입 제외)</b></td><td class="num">' + commaJs(c.family) + '원</td></tr>' +
+      '<tr><td>적정임금 보전액</td><td>' + (c.adequateApplicable ? '적정임금 ' + commaJs(c.adequateMonthly) + '원 − 산입 월임금 ' + commaJs(c.fixedMonthly) + '원' + (c.adequateGap ? '' : ' (이상 — 0원)') : '기간제 아님 — 해당 없음') + '</td><td class="num">' + commaJs(c.adequateGap) + '원</td></tr>' +
+      '<tr><td>연장근로수당</td><td>' + commaJs(c.hourlyForOt) + '원(통상시급) × 1.5 × ' + c.otHours + '시간</td><td class="num">' + commaJs(c.otPay) + '원</td></tr>' +
+      '<tr class="sum-row"><td colspan="2">지급 합계</td><td></td><td class="num">' + commaJs(c.gross) + '원</td></tr>' +
+      '<tr><td rowspan="7">공제</td><td>국민연금</td><td>' + c.insYear + '년 ' + c.rates.pension + '% × 지급 합계 (10원 미만 절사)</td><td class="num">' + commaJs(c.ins.pension) + '원</td></tr>' +
+      '<tr><td>건강보험</td><td>' + c.rates.health + '% × 지급 합계</td><td class="num">' + commaJs(c.ins.health) + '원</td></tr>' +
+      '<tr><td>장기요양보험</td><td>' + c.rates.ltc + '% × 지급 합계 (보수 기준 환산)</td><td class="num">' + commaJs(c.ins.ltc) + '원</td></tr>' +
+      '<tr><td>고용보험</td><td>' + c.rates.employment + '% × 지급 합계</td><td class="num">' + commaJs(c.ins.employment) + '원</td></tr>' +
+      '<tr><td>소득세</td><td>' + esc(c.taxNote) + '</td><td class="num">' + commaJs(c.tax) + '원</td></tr>' +
+      '<tr><td>지방소득세</td><td>' + (c.taxMode === 'manual' ? '수기 입력' : '소득세 × 10%') + '</td><td class="num">' + commaJs(c.localTax) + '원</td></tr>' +
+      '<tr class="sum-row"><td colspan="2">공제 합계</td><td></td><td class="num">' + commaJs(c.totalDeduct) + '원</td></tr>' +
+      '<tr class="sum-row"><td colspan="3"><b>실수령액</b> (지급 합계 − 공제 합계)</td><td class="num"><b id="pr-net-row">' + commaJs(c.net) + '원</b></td></tr>' +
+      '</tbody></table></div>';
+    html += '<div class="card-head" style="margin-top:14px"><h3>급여 명세 요약 (복사 · 인쇄)</h3><div class="btn-row"><button type="button" class="btn sm" id="pr-copy-slip">📋 요약 복사</button><button type="button" class="btn sm primary" id="pr-print-slip">🖨 급여 명세서 인쇄 (A4)</button></div></div>' +
+      '<pre id="pr-slip-text" class="draft-pre">' + esc(payrollSlipText(c)) + '</pre>' +
+      '<p class="hint">' + esc(PR.monthlyHoursNote) + '</p>' +
+      '<p class="hint">' + esc(PR.adequateNote) + ' 4대보험료는 ' + c.insYear + '년 근로자 부담 요율(국민연금 ' + c.rates.pension + '% · 건강보험 ' + c.rates.health + '% · 장기요양 ' + c.rates.ltc + '% · 고용보험 ' + c.rates.employment + '%)에 지급 합계를 곱한 간이 계산입니다. ' + esc(D.INSURANCE_NOTE) + '</p>';
+    box.innerHTML = html;
+  }
+
+  function syncPayrollOneInputs(fields) {
+    (fields || []).forEach(function (k) {
+      var inp = qs('#tab-payroll [data-pf="' + k + '"]');
+      if (inp) inp.value = S.payroll.one[k] == null ? '' : S.payroll.one[k];
+    });
+  }
+
+  function payrollFieldChange(field, val) {
+    var pr = S.payroll.one;
+    if (['serviceYears', 'meal', 'duty', 'risk', 'basePay', 'weeklyHours', 'otHours', 'taxTableAmount', 'taxManual', 'localTaxManual', 'famDep', 'famChild3'].indexOf(field) >= 0) pr[field] = (val === '' || val == null) ? '' : Number(val);
+    else if (field === 'famSpouse' || field === 'famChild1' || field === 'famChild2' || field === 'isFixedTerm') pr[field] = !!val;
+    else pr[field] = val;
+    if (field === 'org') { pr.org = val; setSchoolField('schoolName', val, 'payroll'); }
+    if (field === 'job') {
+      var job = findPayrollJob(pr.job);
+      pr.payType = 'auto'; pr.basePay = job.base; pr.risk = job.risk; pr.weeklyHours = job.weekly;
+      if (pr.meal === '' || pr.meal == null) pr.meal = PR.mealMonthly;
+      syncPayrollOneInputs(['payType', 'basePay', 'risk', 'weeklyHours', 'meal']);
+    }
+    if (field === 'payType') {
+      if (pr.payType === 'custom') { /* 입력값 유지 */ }
+      else if (pr.payType === 'auto') { var j2 = findPayrollJob(pr.job); pr.basePay = j2.base; pr.risk = j2.risk; }
+      else { pr.basePay = PR.typeRefBase[pr.payType] || pr.basePay; pr.risk = 0; }
+      syncPayrollOneInputs(['basePay', 'risk']);
+    }
+    renderPayrollOne();
+  }
+
+  function printPayrollSlip() {
+    if (!lastPayrollCalc) return;
+    var pr = S.payroll.one;
+    var model = DOC.buildPayrollSlip(lastPayrollCalc, S.payroll.org || pr.org || '', pr.payMonth ? pr.payMonth + ' 지급분' : '');
+    printRootHtml(DOC.modelToSheetHtml(model));
+  }
+
+  /* ---------- 탭5-2 엑셀 파싱 ---------- */
+  function readFileU8(file, cb) {
+    var fr = new FileReader();
+    fr.onload = function () { cb(new Uint8Array(fr.result)); };
+    fr.onerror = function () { toast('파일을 읽지 못했습니다.', 'err'); };
+    fr.readAsArrayBuffer(file);
+  }
+  function payCellStr(v) {
+    if (v == null) return '';
+    if (v instanceof Date) return U.toISO(v);
+    return String(v).replace(/\u00a0/g, ' ').trim();
+  }
+  function payCellNum(v) {
+    if (v == null || v === '') return 0;
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    var s = String(v).replace(/,/g, '').replace(/\s/g, '');
+    var neg = /^\(.*\)$/.test(s);
+    s = s.replace(/[^0-9.\-]/g, '');
+    var n = Number(s);
+    if (!isFinite(n)) n = 0;
+    return neg ? -n : n;
+  }
+  function payCellBool(v) {
+    if (v == null || v === '') return null;
+    var s = String(v).trim();
+    if (/무기|해당\s*없음|아니|미대상|제외|false|^N$|^X$/i.test(s)) return false;
+    if (/기간제|적정|대상|^유$|^예$|^Y$|^O$|true/i.test(s)) return true;
+    return null;
+  }
+  function payHeaderKey(h) {
+    var t = String(h == null ? '' : h).replace(/\s+/g, '').replace(/[()[\]{}]/g, '');
+    if (!t) return null;
+    if (/지방소득세/.test(t)) return 'localTax';
+    if (/소득세/.test(t)) return 'incomeTax';
+    if (/국민연금|연금/.test(t)) return 'pension';
+    if (/건강보험/.test(t)) return 'health';
+    if (/장기요양|요양/.test(t)) return 'ltc';
+    if (/고용보험/.test(t)) return 'employment';
+    if (/실수령액|차인지급액|실지급액/.test(t)) return 'net';
+    if (/공제합계|공제계|공제총액|공제액|공제$/.test(t)) return 'deduct';
+    if (/(월급여합계|급여합계|지급합계|지급계|급여계|총지급액|지급총액|급여총액|지급액)/.test(t)) return 'gross';
+    if (/기본급/.test(t)) return 'base';
+    if (/정액급식비|급식비/.test(t)) return 'meal';
+    if (/가족수당/.test(t)) return 'family';
+    if (/직무수당|직무관련/.test(t)) return 'duty';
+    if (/위험수당|위험/.test(t)) return 'risk';
+    if (/근속수당|근속/.test(t)) return 'service';
+    if (/소정근로시간|주근무시간|주소정|근무시간/.test(t)) return 'weekly';
+    if (/기간제|적정임금/.test(t)) return 'fixed';
+    if (/직종|직위|직급/.test(t)) return 'job';
+    if (/성명|이름/.test(t)) return 'name';
+    if (/비고|특이|메모/.test(t)) return 'note';
+    return null;
+  }
+  function detectPayHeader(aoa) {
+    var best = { row: -1, map: {}, count: 0 };
+    for (var r = 0; r < Math.min(aoa.length, 20); r++) {
+      var map = {}, cnt = 0;
+      (aoa[r] || []).forEach(function (cell, ci) {
+        var k = payHeaderKey(cell);
+        if (k && map[k] == null) { map[k] = ci; cnt++; }
+      });
+      if (map.name != null && (map.base != null || map.gross != null || map.net != null || map.meal != null) && cnt > best.count) {
+        best = { row: r, map: map, count: cnt };
+      }
+    }
+    return best;
+  }
+  function payRowsFromAoa(aoa, headerRow, map) {
+    var rows = [];
+    function cell(ra, k) { var ci = map[k]; return ci == null ? '' : ra[ci]; }
+    for (var r = headerRow + 1; r < aoa.length; r++) {
+      var ra = aoa[r] || [];
+      var name = payCellStr(cell(ra, 'name'));
+      if (!name) continue;
+      if (/^(합\s*계|총\s*계|소\s*계|계)$/.test(name)) continue;
+      var row = {
+        name: name,
+        job: payCellStr(cell(ra, 'job')),
+        base: payCellNum(cell(ra, 'base')),
+        meal: payCellNum(cell(ra, 'meal')),
+        family: payCellNum(cell(ra, 'family')),
+        duty: payCellNum(cell(ra, 'duty')),
+        risk: payCellNum(cell(ra, 'risk')),
+        service: payCellNum(cell(ra, 'service')),
+        weekly: payCellNum(cell(ra, 'weekly')),
+        fixed: payCellBool(cell(ra, 'fixed')),
+        incomeTax: payCellNum(cell(ra, 'incomeTax')),
+        localTax: map.localTax != null ? payCellNum(cell(ra, 'localTax')) : '',
+        hasTax: map.incomeTax != null || map.localTax != null,
+        ratio: 100, ot: 0, status: '재직',
+        note: payCellStr(cell(ra, 'note')),
+        srcGross: map.gross != null ? payCellNum(cell(ra, 'gross')) : null,
+        srcNet: map.net != null ? payCellNum(cell(ra, 'net')) : null
+      };
+      if (row.srcGross == null) {
+        var anyPay = map.base != null || map.meal != null || map.family != null || map.duty != null || map.risk != null || map.service != null;
+        if (anyPay) row.srcGross = row.base + row.meal + row.family + row.duty + row.risk + row.service;
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  function payBatchOpt() {
+    var b = S.payroll.batch;
+    var y = b.insYear;
+    if (y !== '2026' && y !== '2027') {
+      var yy = String(b.month || '').slice(0, 4);
+      y = (yy === '2026' || yy === '2027') ? yy : '2026';
+    }
+    return { year: y, defaultWeekly: num(b.defWeekly) > 0 ? num(b.defWeekly) : 40, defaultFixed: b.defFixed !== false };
+  }
+  function payBatchCalcs() {
+    var opt = payBatchOpt();
+    return S.payroll.batch.rows.map(function (r) { return DOC.payrollBatchRowCalc(r, opt); });
+  }
+  function summarizeBatch(calcs) {
+    var t = { base: 0, allow: 0, gap: 0, otPay: 0, gross: 0, ins: 0, tax: 0, deduct: 0, net: 0, srcGross: 0, diff: 0, hasSrc: false };
+    calcs.forEach(function (c) {
+      t.base += c.base; t.allow += (c.meal + c.family + c.duty + c.risk + c.service); t.gap += c.gap; t.otPay += c.otPay;
+      t.gross += c.gross; t.ins += c.insTotal; t.tax += c.incomeTax + c.localTax; t.deduct += c.totalDeduct; t.net += c.net;
+      if (c.srcGross != null) { t.srcGross += c.srcGross; t.hasSrc = true; t.diff += (c.gross - c.srcGross); }
+    });
+    return t;
+  }
+  function prbNoteOf(c) {
+    var parts = [];
+    if (c.status && c.status !== '재직') parts.push(c.status);
+    if (c.ratio !== 100) parts.push('일할 ' + c.ratio + '%');
+    if (c.otHours > 0) parts.push('연장 ' + c.otHours + 'h');
+    if (c.row && c.row.note) parts.push(c.row.note);
+    return parts.join(' / ');
+  }
+  function payrollBatchAoa(calcs) {
+    var aoa = [PRB_OUT_COLUMNS.slice()];
+    var t = { base: 0, meal: 0, family: 0, duty: 0, risk: 0, service: 0, gap: 0, otPay: 0, gross: 0, pension: 0, health: 0, ltc: 0, employment: 0, incomeTax: 0, localTax: 0, deduct: 0, net: 0 };
+    calcs.forEach(function (c, i) {
+      aoa.push([i + 1, c.name, c.job, c.base, c.meal, c.family, c.duty, c.risk, c.service, c.gap, c.otPay, c.gross, c.ins.pension, c.ins.health, c.ins.ltc, c.ins.employment, c.incomeTax, c.localTax, c.totalDeduct, c.net, prbNoteOf(c)]);
+      t.base += c.base; t.meal += c.meal; t.family += c.family; t.duty += c.duty; t.risk += c.risk; t.service += c.service;
+      t.gap += c.gap; t.otPay += c.otPay; t.gross += c.gross; t.pension += c.ins.pension; t.health += c.ins.health; t.ltc += c.ins.ltc;
+      t.employment += c.ins.employment; t.incomeTax += c.incomeTax; t.localTax += c.localTax; t.deduct += c.totalDeduct; t.net += c.net;
+    });
+    if (calcs.length) aoa.push(['합계', '총 ' + calcs.length + '명', '', t.base, t.meal, t.family, t.duty, t.risk, t.service, t.gap, t.otPay, t.gross, t.pension, t.health, t.ltc, t.employment, t.incomeTax, t.localTax, t.deduct, t.net, '']);
+    return aoa;
+  }
+  function payrollBatchTsv(calcs) {
+    return payrollBatchAoa(calcs).map(function (r) { return r.join('\t'); }).join('\n');
+  }
+  function payrollBatchChangeText(calcs) {
+    var b = S.payroll.batch;
+    var tot = summarizeBatch(calcs);
+    var L = [];
+    L.push('[' + (b.month || TODAY.slice(0, 7)) + ' 교육공무직 급여 변동 내역 요약]');
+    L.push('대상 ' + calcs.length + '명' + (b.sample ? ' (가명 예시 데이터)' : (b.fileName ? ' · 원본 ' + b.fileName : '')));
+    L.push('지급 합계 ' + commaJs(tot.gross) + '원' + (tot.hasSrc ? ' (지난달 ' + commaJs(tot.srcGross) + '원 대비 ' + (tot.diff >= 0 ? '+' : '-') + commaJs(Math.abs(tot.diff)) + '원)' : ''));
+    L.push('적정임금 보전액 합계 ' + commaJs(tot.gap) + '원 · 연장근로수당 합계 ' + commaJs(tot.otPay) + '원 · 4대보험 합계 ' + commaJs(tot.ins) + '원');
+    L.push('');
+    var changed = 0;
+    calcs.forEach(function (c) {
+      var items = [];
+      if (c.status && c.status !== '재직') items.push(c.status + (c.status === '신규' ? ' (신규 채용)' : ' (퇴직 처리)'));
+      if (c.ratio !== 100) items.push('일할 ' + c.ratio + '%');
+      if (c.otPay > 0) items.push('연장 ' + c.otHours + '시간 +' + commaJs(c.otPay) + '원 (통상시급 ' + commaJs(c.hourlyForOt) + '원 × 1.5)');
+      if (c.gap > 0) items.push('적정임금 보전액 +' + commaJs(c.gap) + '원');
+      if (c.srcGross != null && c.gross !== c.srcGross) items.push('지급 합계 ' + commaJs(c.srcGross) + '원 → ' + commaJs(c.gross) + '원 (' + (c.gross > c.srcGross ? '+' : '-') + commaJs(Math.abs(c.gross - c.srcGross)) + '원)');
+      if (c.row && c.row.note) items.push('비고: ' + c.row.note);
+      if (items.length) { changed++; L.push('· ' + c.name + (c.job ? ' (' + c.job + ')' : '') + ': ' + items.join(' · ')); }
+    });
+    if (!changed) L.push('· 변동된 직원이 없습니다 (지난달과 동일).');
+    L.push('');
+    L.push('※ 4대보험은 ' + (calcs[0] ? calcs[0].insYear : '2026') + '년 근로자 요율로 지급 합계에 곱해 계산한 간이 금액이며, 소득세·지방소득세는 원본 파일에 금액이 있을 때만 유지합니다. 실제 고지액·간이세액표를 확인하세요.');
+    return L.join('\n');
+  }
+
+  function renderPayBatchMap() {
+    var box = el('prb-map'); if (!box) return;
+    var b = S.payroll.batch;
+    if (!b.aoa || !b.headers || !b.headers.length) { box.innerHTML = ''; return; }
+    var targets = [['name', '성명 (필수)'], ['job', '직종'], ['base', '기본급'], ['meal', '정액급식비'], ['family', '가족수당'], ['duty', '직무수당'], ['risk', '위험수당'], ['service', '근속수당'], ['gross', '월급여합계(지급 합계)'], ['net', '실수령액'], ['incomeTax', '소득세'], ['localTax', '지방소득세'], ['weekly', '주 소정근로시간'], ['fixed', '기간제 여부'], ['note', '비고']];
+    var html = '<div class="note-box" style="margin-bottom:8px"><b>열 연결</b> — 머리글에서 자동으로 찾은 열입니다. 다르면 아래에서 직접 바꾸세요(바꾸면 표가 바로 다시 만들어집니다).</div><div class="form-grid cols-4">';
+    targets.forEach(function (t) {
+      var cur = b.mapping[t[0]];
+      html += '<label class="field opt"><span>' + t[1] + '</span><select data-prb-map="' + t[0] + '"><option value="-1">(사용 안 함)</option>' +
+        b.headers.map(function (h, i) { return '<option value="' + i + '"' + (cur != null && String(cur) === String(i) ? ' selected' : '') + '>' + esc(h || ('열 ' + (i + 1))) + '</option>'; }).join('') +
+        '</select></label>';
+    });
+    html += '</div>';
+    box.innerHTML = html;
+  }
+
+  function renderPayrollBatch(rebuildEdit) {
+    if (!S.payroll) return;
+    var b = S.payroll.batch;
+    var calcs = payBatchCalcs();
+    var badge = el('prb-badge');
+    if (badge) badge.textContent = b.rows.length ? (b.rows.length + '명 · ' + (b.sample ? '가명 예시 데이터' : (b.fileName || '엑셀'))) : '데이터 없음';
+    var edit = el('prb-edit-table');
+    if (edit && rebuildEdit) {
+      if (!b.rows.length) edit.innerHTML = '<tbody><tr><td class="empty" colspan="10">데이터가 없습니다 — 「가명 예시 데이터 불러오기」를 누르거나 지난달 급여 지급내역서를 올리세요.</td></tr></tbody>';
+      else {
+        edit.innerHTML = '<thead><tr><th>연번</th><th>성명</th><th>직종</th><th>상태</th><th>비율(%)</th><th>연장(h)</th><th class="num">지난달 지급</th><th class="num">이번 달 지급</th><th class="num">증감</th><th>비고</th></tr></thead><tbody>' +
+          b.rows.map(function (r, i) {
+            var stOpts = ['재직', '신규', '퇴직'].map(function (st) { return '<option value="' + st + '"' + ((r.status || '재직') === st ? ' selected' : '') + '>' + st + '</option>'; }).join('');
+            return '<tr>' +
+              '<td class="num">' + (i + 1) + '</td>' +
+              '<td><b>' + esc(r.name || '') + '</b></td>' +
+              '<td>' + esc(r.job || '') + '</td>' +
+              '<td><select data-prb-row="' + i + '" data-prb-field="status">' + stOpts + '</select></td>' +
+              '<td><input type="number" class="cell-num" min="0" max="100" step="1" data-prb-row="' + i + '" data-prb-field="ratio" value="' + num(r.ratio == null || r.ratio === '' ? 100 : r.ratio) + '"></td>' +
+              '<td><input type="number" class="cell-num" min="0" step="0.5" data-prb-row="' + i + '" data-prb-field="ot" value="' + num(r.ot) + '"></td>' +
+              '<td class="num">' + (r.srcGross == null ? '-' : commaJs(r.srcGross) + '원') + '</td>' +
+              '<td class="num" id="prb-r' + i + '-gross"></td>' +
+              '<td class="num" id="prb-r' + i + '-diff"></td>' +
+              '<td><input type="text" data-prb-row="' + i + '" data-prb-field="note" value="' + esc(r.note || '') + '" style="min-width:120px"></td>' +
+              '</tr>';
+          }).join('') + '</tbody>';
+      }
+    }
+    calcs.forEach(function (c, i) {
+      var g = el('prb-r' + i + '-gross'); if (g) g.innerHTML = '<b>' + commaJs(c.gross) + '원</b>';
+      var d = el('prb-r' + i + '-diff');
+      if (d) {
+        if (c.srcGross == null) d.textContent = '-';
+        else {
+          var df = c.gross - c.srcGross;
+          d.textContent = (df === 0 ? '0원' : (df > 0 ? '+' : '−') + commaJs(Math.abs(df)) + '원');
+          d.style.color = df > 0 ? '#1b5e9b' : df < 0 ? '#8f5c00' : '';
+        }
+      }
+    });
+
+    var tot = summarizeBatch(calcs);
+    var sm = el('prb-summary');
+    if (sm) {
+      sm.innerHTML = calcs.length ? ('' +
+        '<div class="sum-card pay"><span>지급 합계 (' + calcs.length + '명)</span><strong id="prb-gross-total">' + commaJs(tot.gross) + '원</strong><small>기본급 ' + commaJs(tot.base) + ' + 수당 ' + commaJs(tot.allow) + ' + 보전 ' + commaJs(tot.gap) + ' + 연장 ' + commaJs(tot.otPay) + '</small></div>' +
+        '<div class="sum-card deduct"><span>지난달 대비</span><strong id="prb-diff-total">' + (tot.hasSrc ? ((tot.diff >= 0 ? '+' : '−') + commaJs(Math.abs(tot.diff)) + '원') : '-') + '</strong><small>지난달 지급 합계 ' + (tot.hasSrc ? commaJs(tot.srcGross) + '원' : '없음') + ' · 적정임금 보전 합계 ' + commaJs(tot.gap) + '원</small></div>' +
+        '<div class="sum-card net"><span>4대보험 · 공제 합계</span><strong id="prb-deduct-total">' + commaJs(tot.deduct) + '원</strong><small>4대보험 ' + commaJs(tot.ins) + (tot.tax ? ' + 소득세·지소세 ' + commaJs(tot.tax) : '') + ' · 지급 합계 − 공제 = ' + commaJs(tot.net) + '원</small></div>') : '';
+    }
+    var gb = el('prb-gross-badge'); if (gb) gb.textContent = calcs.length ? ('지급 합계 ' + commaJs(tot.gross) + '원') : '데이터 없음';
+
+    var out = el('prb-out-table');
+    if (out) {
+      if (!calcs.length) out.innerHTML = '<tbody><tr><td class="empty" colspan="21">생성된 급여 표가 없습니다.</td></tr></tbody>';
+      else {
+        var head = '<thead><tr>' + PRB_OUT_COLUMNS.map(function (h, i) { return '<th' + (i >= 3 && i <= 19 ? ' class="num"' : '') + '>' + esc(h) + '</th>'; }).join('') + '</tr></thead>';
+        var body = calcs.map(function (c, i) {
+          return '<tr>' + [i + 1, c.name, c.job].map(function (v) { return '<td>' + esc(v) + '</td>'; }).join('') +
+            [c.base, c.meal, c.family, c.duty, c.risk, c.service, c.gap, c.otPay, c.gross, c.ins.pension, c.ins.health, c.ins.ltc, c.ins.employment, c.incomeTax, c.localTax, c.totalDeduct, c.net]
+              .map(function (v) { return '<td class="num">' + commaJs(v) + '</td>'; }).join('') +
+            '<td>' + esc(prbNoteOf(c)) + '</td></tr>';
+        }).join('');
+        var sumRow = '<tr class="sum-row"><td>합계</td><td>총 ' + calcs.length + '명</td><td></td>' +
+          [tot.base, 0, 0, 0, 0, 0, tot.gap, tot.otPay, tot.gross, 0, 0, 0, 0, 0, 0, tot.deduct, tot.net].map(function (v, i) { return '<td class="num">' + commaJs(v) + '</td>'; }).join('') + '<td></td></tr>';
+        out.innerHTML = head + '<tbody>' + body + sumRow + '</tbody>';
+      }
+    }
+    var tsv = el('prb-tsv'); if (tsv) tsv.value = calcs.length ? payrollBatchTsv(calcs) : '';
+    var chg = el('prb-change'); if (chg) chg.textContent = calcs.length ? payrollBatchChangeText(calcs) : '데이터를 불러오면 변동 내역이 여기에 표시됩니다.';
+    if (b.neis) renderPayrollNeis(calcs);
+    else { var nr = el('prb-neis-result'); if (nr) nr.innerHTML = ''; }
+  }
+
+  function loadPayrollSample() {
+    var b = S.payroll.batch;
+    b.sample = true; b.fileName = '가명 예시 데이터'; b.sheetName = ''; b.headers = []; b.aoa = null; b.headerRow = -1; b.mapping = {};
+    b.rows = PR.sampleRows.map(function (r) {
+      var o = JSON.parse(JSON.stringify(r));
+      o.incomeTax = 0; o.localTax = ''; o.hasTax = false;
+      o.status = o.status || '재직'; o.ratio = o.ratio == null ? 100 : o.ratio; o.ot = o.ot || 0;
+      var full = o.base + o.meal + o.family + o.duty + o.risk + o.service;
+      o.srcGross = o.status === '신규' ? 0 : full;
+      return o;
+    });
+    var st = el('prb-file-status');
+    if (st) st.innerHTML = '<b>가명 예시 데이터</b> · 7명(모두 가상의 이름·금액) — 상태·비율(%)·연장(h)·비고를 바꿔 보세요.';
+    renderPayBatchMap();
+    renderPayrollBatch(true);
+    toast('가명 예시 7명을 불러왔습니다.');
+  }
+  function clearPayrollBatch() {
+    var b = S.payroll.batch;
+    b.sample = false; b.fileName = ''; b.sheetName = ''; b.headers = []; b.aoa = null; b.headerRow = -1; b.mapping = {}; b.rows = []; b.neis = null;
+    var st = el('prb-file-status'); if (st) st.innerHTML = '';
+    var ns = el('prb-neis-status'); if (ns) ns.innerHTML = '';
+    var nc = el('prb-neis-cols'); if (nc) nc.innerHTML = '';
+    renderPayBatchMap();
+    renderPayrollBatch(true);
+  }
+  function handlePayrollFile(file) {
+    if (!file) return;
+    readFileU8(file, function (u8) {
+      try {
+        var wb = XLSX.read(u8, { type: 'array', cellDates: true });
+        var sheetName = wb.SheetNames[0];
+        var aoa = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, raw: true, defval: '' });
+        var det = detectPayHeader(aoa);
+        if (det.row < 0) { toast('머리글(성명·기본급 등)을 찾지 못했습니다. 다른 시트·파일인지 확인하세요.', 'err'); return; }
+        var headers = (aoa[det.row] || []).map(function (c) { return String(c == null ? '' : c).replace(/\s+/g, ' ').trim(); });
+        var b = S.payroll.batch;
+        b.sample = false; b.fileName = file.name; b.sheetName = sheetName; b.aoa = aoa; b.headerRow = det.row; b.headers = headers;
+        b.mapping = det.map;
+        b.rows = payRowsFromAoa(aoa, det.row, b.mapping);
+        renderPayBatchMap();
+        renderPayrollBatch(true);
+        var mapped = Object.keys(b.mapping).filter(function (k) { return b.mapping[k] != null; }).map(function (k) { return PRB_FIELD_LABEL[k] || k; }).join(', ');
+        var st = el('prb-file-status');
+        if (st) st.innerHTML = '<b>' + esc(file.name) + '</b> · 시트 「' + esc(sheetName) + '」 · 머리글 ' + (det.row + 1) + '행 · <b>' + b.rows.length + '명</b> 인식 · 연결된 열: ' + esc(mapped);
+        if (!b.rows.length) toast('급여 행을 찾지 못했습니다. 열 연결을 확인하세요.', 'err');
+        else toast(b.rows.length + '명의 급여 행을 읽었습니다.');
+      } catch (e) { console.error(e); toast('엑셀을 읽는 중 문제가 생겼습니다: ' + e.message, 'err'); }
+    });
+  }
+  function payrollBatchOptChange(field, val) {
+    var b = S.payroll.batch;
+    if (field === 'month') b.month = val;
+    else if (field === 'insYear') b.insYear = val;
+    else if (field === 'defWeekly') b.defWeekly = val === '' ? 40 : Number(val);
+    else if (field === 'defFixed') b.defFixed = !!val;
+    renderPayrollBatch(false);
+  }
+  function payrollBatchRowChange(idx, field, val) {
+    var row = S.payroll.batch.rows[idx]; if (!row) return;
+    if (field === 'ratio') row.ratio = val === '' ? 100 : Number(val);
+    else if (field === 'ot') row.ot = val === '' ? 0 : Number(val);
+    else if (field === 'status') row.status = val;
+    else row[field] = val;
+    renderPayrollBatch(false);
+  }
+  function payrollBatchMapChange(key, colIdxStr) {
+    var b = S.payroll.batch;
+    var col = Number(colIdxStr);
+    b.mapping[key] = col < 0 ? null : col;
+    b.rows = payRowsFromAoa(b.aoa, b.headerRow, b.mapping);
+    renderPayrollBatch(true);
+  }
+  function copyPayrollTsv() {
+    var calcs = payBatchCalcs();
+    if (!calcs.length) { toast('복사할 급여 표가 없습니다.', 'err'); return; }
+    copyText(payrollBatchTsv(calcs)).then(function (ok) { toast(ok ? '엑셀 표(TSV)를 복사했습니다. 엑셀에 붙여 넣으세요.' : '복사에 실패했습니다. TSV 칸에서 직접 선택해 복사하세요.', ok ? '' : 'err'); });
+  }
+  function downloadPayrollXlsx() {
+    var calcs = payBatchCalcs();
+    if (!calcs.length) { toast('내려받을 급여 표가 없습니다.', 'err'); return; }
+    try {
+      var b = S.payroll.batch;
+      var changeAoa = payrollBatchChangeText(calcs).split('\n').map(function (l) { return [l]; });
+      var u8 = DOC.buildXlsxSheetsU8([
+        { name: '급여표', aoa: payrollBatchAoa(calcs), cols: [6, 12, 14, 12, 12, 12, 12, 12, 12, 14, 13, 14, 12, 12, 12, 12, 12, 12, 14, 14, 26] },
+        { name: '변동요약', aoa: changeAoa }
+      ]);
+      if (!u8) { toast('엑셀 생성을 지원하지 않는 환경입니다.', 'err'); return; }
+      downloadU8('교육공무직_급여표_' + (b.month || TODAY.slice(0, 7)) + '.xlsx', u8, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      toast('엑셀(.xlsx) 파일을 내려받았습니다.');
+    } catch (e) { console.error(e); toast('엑셀 생성 중 문제가 생겼습니다: ' + e.message, 'err'); }
+  }
+
+  /* 나이스 대조 */
+  function handleNeisFile(file) {
+    if (!file) return;
+    readFileU8(file, function (u8) {
+      try {
+        var wb = XLSX.read(u8, { type: 'array', cellDates: true });
+        var sheetName = wb.SheetNames[0];
+        var aoa = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, raw: true, defval: '' });
+        var det = detectPayHeader(aoa);
+        if (det.row < 0) { toast('나이스 급여대장에서 머리글(성명·금액)을 찾지 못했습니다.', 'err'); return; }
+        var headers = (aoa[det.row] || []).map(function (c) { return String(c == null ? '' : c).replace(/\s+/g, ' ').trim(); });
+        var amtCol = det.map.gross != null ? det.map.gross : (det.map.net != null ? det.map.net : (det.map.deduct != null ? det.map.deduct : -1));
+        if (amtCol < 0) {
+          for (var ci = 0; ci < headers.length; ci++) {
+            if (ci === det.map.name) continue;
+            var hasNum = false;
+            for (var r = det.row + 1; r < Math.min(aoa.length, det.row + 12); r++) { if (payCellNum((aoa[r] || [])[ci]) > 0) { hasNum = true; break; } }
+            if (hasNum) { amtCol = ci; break; }
+          }
+        }
+        S.payroll.batch.neis = { fileName: file.name, sheetName: sheetName, aoa: aoa, headerRow: det.row, headers: headers, nameCol: det.map.name, amtCol: amtCol };
+        var st = el('prb-neis-status');
+        if (st) st.innerHTML = '<b>' + esc(file.name) + '</b> · 시트 「' + esc(sheetName) + '」 · 머리글 ' + (det.row + 1) + '행 — 아래에서 성명 열·금액 열을 확인하세요.';
+        renderPayNeisCols();
+        renderPayrollBatch(false);
+        toast('나이스 급여대장을 읽었습니다.');
+      } catch (e) { console.error(e); toast('나이스 급여대장을 읽는 중 문제가 생겼습니다: ' + e.message, 'err'); }
+    });
+  }
+  function renderPayNeisCols() {
+    var box = el('prb-neis-cols'); if (!box) return;
+    var n = S.payroll.batch.neis;
+    if (!n) { box.innerHTML = ''; return; }
+    function opts(sel) {
+      return n.headers.map(function (h, i) { return '<option value="' + i + '"' + (String(sel) === String(i) ? ' selected' : '') + '>' + esc(h || ('열 ' + (i + 1))) + '</option>'; }).join('');
+    }
+    box.innerHTML = '<label class="field opt"><span>성명 열</span><select data-prb-neis="nameCol">' + opts(n.nameCol) + '</select></label>' +
+      '<label class="field opt"><span>금액 열 (생성 표의 「지급 합계」와 비교)</span><select data-prb-neis="amtCol">' + opts(n.amtCol) + '</select></label>';
+  }
+  function payrollNeisColChange(field, val) {
+    var n = S.payroll.batch.neis; if (!n) return;
+    n[field] = Number(val);
+    renderPayrollBatch(false);
+  }
+  function payCleanName(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, '').replace(/[*†]/g, '').trim();
+  }
+  function renderPayrollNeis(calcs) {
+    var box = el('prb-neis-result'); if (!box) return;
+    var n = S.payroll.batch.neis;
+    if (!n) { box.innerHTML = ''; return; }
+    var byName = {};
+    for (var r = n.headerRow + 1; r < n.aoa.length; r++) {
+      var ra = n.aoa[r] || [];
+      var nm = payCleanName(ra[n.nameCol]);
+      if (!nm) continue;
+      if (/^(합\s*계|총\s*계|소\s*계|계)$/.test(nm)) continue;
+      var amt = payCellNum(ra[n.amtCol]);
+      if (byName[nm] == null) byName[nm] = { amount: amt, count: 1 };
+      else { byName[nm].amount += amt; byName[nm].count++; }
+    }
+    var used = {};
+    var rows = [];
+    var okCount = 0, badCount = 0, missCount = 0, sumCalc = 0, sumNeis = 0;
+    calcs.forEach(function (c) {
+      var key = payCleanName(c.name);
+      var hit = byName[key];
+      if (hit) used[key] = true;
+      var neisAmt = hit ? hit.amount : null;
+      var diff = hit ? (c.gross - hit.amount) : null;
+      var status = !hit ? '나이스에 없음' : (diff === 0 ? '일치' : '불일치');
+      if (!hit) missCount++; else if (diff === 0) okCount++; else badCount++;
+      if (hit) { sumCalc += c.gross; sumNeis += hit.amount; }
+      rows.push({ name: c.name, job: c.job, calc: c.gross, neis: neisAmt, diff: diff, status: status });
+    });
+    var extra = [];
+    Object.keys(byName).forEach(function (k) { if (!used[k]) extra.push(k); });
+    var html = '<div class="banner ' + (badCount + missCount === 0 ? 'ok' : 'warn') + '" id="prb-neis-summary"><b>대조 결과:</b> 일치 ' + okCount + '명 · 불일치 ' + badCount + '명 · 나이스에 없음 ' + missCount + '명' + (extra.length ? ' · 생성 표에 없는 이름 ' + extra.length + '명(' + esc(extra.join(', ')) + ')' : '') + ' — 비교 금액은 생성 표의 <b>지급 합계</b> 기준입니다.</div>';
+    html += '<div class="table-scroll"><table class="grid-table" id="prb-neis-table"><thead><tr><th>성명</th><th>직종</th><th class="num">생성 표 지급 합계</th><th class="num">나이스 금액</th><th class="num">차액</th><th>판정</th></tr></thead><tbody>' +
+      rows.map(function (x) {
+        var cls = x.status === '일치' ? '' : 'neis-bad';
+        return '<tr class="' + cls + '"' + (cls ? ' style="background:#fdecea"' : '') + '><td><b>' + esc(x.name) + '</b></td><td>' + esc(x.job || '') + '</td><td class="num">' + commaJs(x.calc) + '원</td><td class="num">' + (x.neis == null ? '-' : commaJs(x.neis) + '원') + '</td><td class="num">' + (x.diff == null ? '-' : (x.diff === 0 ? '0원' : (x.diff > 0 ? '+' : '−') + commaJs(Math.abs(x.diff)) + '원')) + '</td><td><b>' + esc(x.status) + '</b></td></tr>';
+      }).join('') +
+      (rows.length ? '<tr class="sum-row"><td colspan="2">비교 합계 (' + okCount + '명 일치 기준 아님 — 일치한 ' + (okCount + badCount) + '명)</td><td class="num">' + commaJs(sumCalc) + '원</td><td class="num">' + commaJs(sumNeis) + '원</td><td class="num">' + (sumCalc - sumNeis === 0 ? '0원' : (sumCalc - sumNeis > 0 ? '+' : '−') + commaJs(Math.abs(sumCalc - sumNeis)) + '원') + '</td><td></td></tr>' : '') +
+      '</tbody></table></div>';
+    box.innerHTML = html;
+  }
+
+  /* ---------- 탭5-3 연차·퇴직금 ---------- */
+  function payrollLfChange(field, val) {
+    var lf = S.payroll.lf;
+    if (['hourlyRate', 'weeklyHours', 'workDays', 'dailyHours', 'unusedDays', 'avgWageTotal', 'avgDays', 'ordinaryDailyHours'].indexOf(field) >= 0) lf[field] = (val === '' || val == null) ? '' : Number(val);
+    else if (field === 'useAdequate') lf[field] = !!val;
+    else lf[field] = val;
+    /* 같은 키를 쓰는 입력칸(예: 주 소정근로시간 — 연차·퇴직금 공통)을 서로 맞춘다 */
+    qsa('#tab-payroll [data-lf="' + field + '"]').forEach(function (inp) {
+      if (inp === document.activeElement) return;
+      if (inp.type === 'checkbox') inp.checked = !!lf[field];
+      else if (inp.value !== String(lf[field] == null ? '' : lf[field])) inp.value = lf[field] == null ? '' : lf[field];
+    });
+    renderLeaveRetire();
+  }
+  function renderLeaveRetire() {
+    if (!S.payroll) return;
+    var c = DOC.leaveRetireCalc(S.payroll.lf);
+    lastLeaveCalc = c;
+    var lb = el('lf-leave-badge'); if (lb) lb.textContent = '적용 시급 ' + commaJs(c.hourly) + '원';
+    var lr = el('lf-leave-result');
+    if (lr) {
+      var lh = '<div class="summary-cards">' +
+        '<div class="sum-card net"><span>연차휴가미사용수당 (원 단위 절사)</span><strong id="lf-leave-pay">' + commaJs(c.leavePay) + '원</strong><small>' + commaJs(c.hourly) + '원 × ' + c.dailyAvg + '시간 × ' + c.unusedDays + '일</small></div>' +
+        '<div class="sum-card pay"><span>적용 통상시급</span><strong id="lf-leave-rate">' + commaJs(c.hourly) + '원</strong><small>' + (c.adequateApplied ? '입력 시급 ' + commaJs(c.rateIn) + '원 < 12,626원 → 적정임금 적용' : (c.useAdequate ? '입력 시급이 적정임금(12,626원) 이상 → 입력 시급 적용' : '적정임금 미반영 — 입력 시급 그대로 적용')) + '</small></div>' +
+        '<div class="sum-card deduct"><span>1일 평균 근로시간</span><strong id="lf-leave-daily">' + c.dailyAvg + '시간</strong><small>' + (c.dailyHoursInput > 0 ? '직접 입력' : '주 ' + c.weeklyHours + '시간 ÷ ' + c.workDays + '일 (소수점 둘째자리에서 반올림)') + '</small></div>' +
+        '</div>' +
+        '<div class="banner info" id="lf-leave-formula"><b>산정:</b> ' + commaJs(c.hourly) + '원 × ' + c.dailyAvg + '시간(1일 평균 근로시간) × ' + c.unusedDays + '일 = <b>' + commaJs(c.leavePay) + '원</b> (원 단위 절사) · 연차휴가는 청구권을 먼저 보장한 뒤 미사용분을 보상하며 <b>퇴직일로부터 14일 이내</b> 지급합니다. 적정임금 보전액은 통상임금에 해당하므로 시간외근로수당·연차휴가미사용수당 산정 기준 시급은 12,626원입니다(2027. 1. 1.부터).</div>';
+      lr.innerHTML = lh;
+    }
+    var rb = el('lf-retire-badge');
+    if (rb) { rb.textContent = c.eligible ? '지급 대상' : '지급 대상 아님'; rb.style.background = c.eligible ? '#e9f6ee' : '#fff3d1'; rb.style.color = c.eligible ? '#1b7a3d' : '#8f5c00'; }
+    var rr = el('lf-retire-result');
+    if (!rr) return;
+    var rh = '';
+    rh += '<div class="validation-list" style="margin-bottom:10px">' +
+      '<div class="v-item ' + (c.hasPeriod ? (c.yearOk ? 'ok' : 'warn') : 'err') + '"><span class="v-ico">' + (c.yearOk ? '✓' : '!') + '</span><div><b>① 계속근로 1년 이상</b><small>' + (c.hasPeriod ? (c.months + '개월' + (c.remDays ? ' ' + c.remDays + '일' : '') + ' (' + commaJs(c.days) + '일) — ' + (c.yearOk ? '충족' : '1년 미만')) : '계속근로 시작일·종료일을 입력하세요') + '</small></div></div>' +
+      '<div class="v-item ' + (c.hoursOk ? 'ok' : 'warn') + '"><span class="v-ico">' + (c.hoursOk ? '✓' : '!') + '</span><div><b>② 4주 평균 1주 소정근로시간 15시간 이상</b><small>주 ' + c.weeklyAvg + '시간 — ' + (c.hoursOk ? '충족' : '15시간 미만') + '</small></div></div>' +
+      '</div>';
+    if (c.eligible) {
+      rh += '<div class="banner ok" id="lf-retire-banner"><b>퇴직금 지급 대상</b> — 계속근로 ' + commaJs(c.days) + '일(' + c.months + '개월' + (c.remDays ? ' ' + c.remDays + '일' : '') + ') · 4주 평균 주 ' + c.weeklyAvg + '시간(15시간 이상). 두 요건을 모두 충족합니다. 계속근로 1년에 대해 1일 평균임금 30일분.</div>';
+    } else {
+      var why = !c.hasPeriod ? '계속근로 시작일·종료일을 입력하세요.' : (!c.yearOk ? '계속근로기간이 ' + c.months + '개월' + (c.remDays ? ' ' + c.remDays + '일' : '') + '로 1년 미만입니다.' : '') + (!c.hoursOk ? ' 4주 평균 1주 소정근로시간이 ' + c.weeklyAvg + '시간으로 15시간 미만입니다.' : '');
+      rh += '<div class="banner info" id="lf-retire-banner"><b>퇴직금 지급 대상 아님</b> — ' + esc(why) + ' 지급 요건은 계속근로 1년 이상 <b>그리고</b> 4주 평균 1주 소정근로시간 15시간 이상을 모두 충족해야 합니다.</div>';
+    }
+    rh += '<div class="summary-cards cols-2x">' +
+      '<div class="sum-card pay"><span>1일 평균임금 (평균임금)</span><strong id="lf-avg-daily">' + commaJs(Math.floor(c.avgDaily)) + '원</strong><small>' + (c.avgTotal > 0 ? '퇴직 전 3개월 임금 총액 ' + commaJs(c.avgTotal) + '원 ÷ ' + c.avgDays + '일' : '3개월 임금 총액을 입력하면 계산합니다') + '</small></div>' +
+      '<div class="sum-card pay"><span>1일 통상임금</span><strong id="lf-ordinary-daily">' + commaJs(Math.floor(c.ordinaryDaily)) + '원</strong><small>' + commaJs(c.hourly) + '원 × ' + c.ordinaryDailyHours + '시간(1일 통상임금 산정 시간)</small></div>' +
+      '<div class="sum-card deduct"><span>적용 1일 임금 (큰 금액)</span><strong id="lf-base-daily">' + commaJs(Math.floor(c.baseDaily)) + '원</strong><small>' + (c.useOrdinary ? '통상임금이 평균임금보다 큼 → 통상임금 적용(근로기준법 제2조)' : (c.avgTotal > 0 ? '평균임금 ≥ 통상임금 → 평균임금 적용' : '평균임금 미입력 → 통상임금으로 계산')) + '</small></div>' +
+      '<div class="sum-card net"><span>예상 퇴직금</span><strong id="lf-severance">' + commaJs(c.severance) + '원</strong><small>' + (c.eligible ? commaJs(Math.floor(c.baseDaily)) + '원 × 30일 × ' + commaJs(c.days) + '일 ÷ 365' : '지급 요건 미충족 — 0원') + '</small></div>' +
+      '</div>';
+    rh += '<p class="hint">퇴직금 = 1일 평균임금(또는 그보다 큰 1일 통상임금) × 30일 × (계속근로일수 ÷ 365). 퇴직금은 퇴직일로부터 14일 이내 지급이 원칙이며, DC형은 연 임금총액의 1/12을 적립합니다. 계속근로기간은 종료일(퇴직일)을 포함한 달력상 개월로 판정합니다(예: 2027-01-01~12-31 = 12개월). 1일 평균임금은 퇴직 전 3개월간 지급된 임금 총액 ÷ 그 기간의 총일수이며, 3개월 총일수를 비우면 퇴직일 직전 3개월 달력 일수(자동 ' + c.autoAvgDays + '일)로 계산합니다.</p>';
+    rr.innerHTML = rh;
+  }
+
+  function switchPayrollSub(sub) {
+    if (!S.payroll) return;
+    S.payroll.sub = sub;
+    qsa('#pr-subnav .chip').forEach(function (c) { c.classList.toggle('active', c.getAttribute('data-pr-sub') === sub); });
+    qsa('#tab-payroll .subpanel[data-pr-sub]').forEach(function (p) { p.classList.toggle('hidden', p.getAttribute('data-pr-sub') !== sub); });
+  }
+
+  function bindPayrollEvents() {
+    var panel = el('tab-payroll');
+    if (!panel) return;
+    function handleField(tg) {
+      var f = tg.getAttribute('data-pf'); if (f) { payrollFieldChange(f, readInput(tg)); return true; }
+      var lf = tg.getAttribute('data-lf'); if (lf) { payrollLfChange(lf, readInput(tg)); return true; }
+      var bf = tg.getAttribute('data-prb'); if (bf) { payrollBatchOptChange(bf, readInput(tg)); return true; }
+      var rf = tg.getAttribute('data-prb-row'); if (rf != null) { payrollBatchRowChange(Number(rf), tg.getAttribute('data-prb-field'), readInput(tg)); return true; }
+      if (tg.hasAttribute('data-prb-map')) { payrollBatchMapChange(tg.getAttribute('data-prb-map'), tg.value); return true; }
+      var nc = tg.getAttribute('data-prb-neis'); if (nc) { payrollNeisColChange(nc, tg.value); return true; }
+      return false;
+    }
+    panel.addEventListener('change', function (ev) {
+      var tg = ev.target; if (!tg || !tg.getAttribute) return;
+      if (tg.id === 'prb-file') { handlePayrollFile(tg.files && tg.files[0]); return; }
+      if (tg.id === 'prb-neis-file') { handleNeisFile(tg.files && tg.files[0]); return; }
+      if (tg.tagName === 'INPUT' && (tg.type === 'text' || tg.type === 'number')) return;
+      if (tg.tagName === 'TEXTAREA') return;
+      handleField(tg);
+    });
+    panel.addEventListener('input', function (ev) {
+      var tg = ev.target; if (!tg || !tg.getAttribute) return;
+      if (tg.tagName === 'SELECT' || tg.type === 'checkbox' || tg.type === 'date' || tg.type === 'month' || tg.type === 'file') return;
+      if (tg.tagName === 'TEXTAREA') return;
+      handleField(tg);
+    });
+    panel.addEventListener('click', function (ev) {
+      var tg = ev.target.closest ? ev.target.closest('button') : null;
+      if (!tg) return;
+      if (tg.hasAttribute('data-pr-sub')) { switchPayrollSub(tg.getAttribute('data-pr-sub')); return; }
+      if (tg.hasAttribute('data-pr-wk')) {
+        S.payroll.one.weeklyHours = Number(tg.getAttribute('data-pr-wk'));
+        syncPayrollOneInputs(['weeklyHours']);
+        renderPayrollOne();
+        return;
+      }
+      switch (tg.id) {
+        case 'pr-copy-slip': copyText(payrollSlipText(lastPayrollCalc)).then(function (ok) { toast(ok ? '급여 명세 요약을 복사했습니다.' : '복사에 실패했습니다.', ok ? '' : 'err'); }); break;
+        case 'pr-print-slip': printPayrollSlip(); break;
+        case 'prb-sample': loadPayrollSample(); break;
+        case 'prb-clear': clearPayrollBatch(); break;
+        case 'prb-copy-tsv': copyPayrollTsv(); break;
+        case 'prb-dl-xlsx': downloadPayrollXlsx(); break;
+        case 'prb-copy-change': { var ct = el('prb-change') ? el('prb-change').textContent : ''; copyText(ct).then(function (ok) { toast(ok ? '변동 내역 요약을 복사했습니다.' : '복사에 실패했습니다.', ok ? '' : 'err'); }); break; }
+        default: break;
+      }
+    });
+  }
+
+  /* =====================================================================
+     탭6 — 2027 공정수당·연차수당·주휴수당 계산기 (통합 계산 · 주휴일 판정 · 핵심 지침)
+     · 입력값을 localStorage에 저장하지 않는다(공통 학교정보만 유지).
+     ===================================================================== */
+  var AG = D.ALLOWANCE_GUIDE;
+  var ALLOW_DAY_KO = ['월', '화', '수', '목', '금', '토', '일'];
+  var ALLOW_EXIT_LABEL = { expire: '계약 만료(1년 미만 기간제)', resign: '중도 사직(1년 미만 계약)', resign_long: '1년 이상 계약 중 임의 사직', convert: '1년 이상 장기계약 전환·퇴직금 지급 대상', excluded: '그 밖의 비대상(무기계약·대체인력 등)' };
+  var lastAllowCalc = null, lastWeekCalc = null;
+
+  function defaultAllowance() {
+    return {
+      sub: 'one',
+      one: {
+        start: '2027-01-01', end: '2027-06-30', weeklyHours: 40, workDays: 5,
+        orgType: 'institution', exitReason: 'expire', payMode: 'hourly',
+        currentHourly: 10700, currentMonthly: '', unusedDays: '',
+        priorMonths: '', priorDays: '', prevPaid: ''
+      },
+      weekly: {
+        start: '2027-01-04', end: '2027-01-10', hours: [3, 3, 3, 3, 3, 0, 0],
+        absentDays: 0, keptThroughHoliday: true, nextWeekWork: false, orgType: 'institution',
+        hourlyRate: 10700, useAdequate: true
+      }
+    };
+  }
+  function alField(label, key, opt) {
+    opt = opt || {};
+    var v = S.allowance.one[key]; if (v == null) v = '';
+    var cls = 'field ' + (opt.opt ? 'opt' : 'req') + (opt.span ? ' span-' + opt.span : '');
+    var attrs = opt.attrs || '';
+    if (opt.select) return '<label class="' + cls + '"><span>' + label + '</span><select data-af="' + key + '"' + attrs + '>' + prOpts(opt.select, v) + '</select></label>';
+    return '<label class="' + cls + '"><span>' + label + '</span><input type="' + (opt.type || 'number') + '" data-af="' + key + '" value="' + esc(v) + '"' + (opt.ph ? ' placeholder="' + esc(opt.ph) + '"' : '') + attrs + '></label>';
+  }
+  function alWField(label, key, opt) {
+    opt = opt || {};
+    var v = S.allowance.weekly[key]; if (v == null) v = '';
+    var cls = 'field ' + (opt.opt ? 'opt' : 'req');
+    var attrs = opt.attrs || '';
+    if (opt.select) return '<label class="' + cls + '"><span>' + label + '</span><select data-wf="' + key + '"' + attrs + '>' + prOpts(opt.select, v) + '</select></label>';
+    return '<label class="' + cls + '"><span>' + label + '</span><input type="' + (opt.type || 'number') + '" data-wf="' + key + '" value="' + esc(v) + '"' + (opt.ph ? ' placeholder="' + esc(opt.ph) + '"' : '') + attrs + '></label>';
+  }
+
+  function allowanceShellHtml() {
+    var dayInputs = ALLOW_DAY_KO.map(function (d, i) {
+      return '<label class="field opt"><span>' + d + '요일 (시간)</span><input type="number" min="0" max="12" step="0.5" data-wf="h' + i + '" value="' + num(S.allowance.weekly.hours[i]) + '"></label>';
+    }).join('');
+    return '' +
+      '<div class="subtabs" id="al-subnav">' +
+      '  <button type="button" class="chip active" data-al-sub="one">1 한 명 통합 계산기</button>' +
+      '  <button type="button" class="chip" data-al-sub="weekly">2 주휴일·주휴수당 판정기</button>' +
+      '  <button type="button" class="chip" data-al-sub="guide">3 핵심 지침 한눈에 정리</button>' +
+      '</div>' +
+
+      /* ---------- 6-1 통합 계산 ---------- */
+      '<div class="subpanel" data-al-sub="one" id="al-panel-one">' +
+      '  <div class="card">' +
+      '    <div class="card-head"><h2><span class="step-no">6</span>2027 공정수당 · 적정임금 · 연차수당 · 초단시간 주휴수당 한 번에 계산</h2><span class="count-badge" id="al-one-badge"></span></div>' +
+      '    <p class="hint">근거: <b>' + esc(AG.basis) + '</b>. 2027년 최저임금 <b>10,700원</b>(' + esc(AG.minWageNotice) + ') · 2027년 적정임금 <b>시급 12,626원</b>(최저임금의 118%, 월 209시간 <b>2,638,830원</b>). 입력값은 서버로 전송·저장되지 않고 이 브라우저 안에서만 계산됩니다.</p>' +
+      '    <div class="form-grid cols-4">' +
+             alField('계약 시작일', 'start', { type: 'date' }) +
+             alField('계약 종료일 (종료일 포함 달력 계산)', 'end', { type: 'date' }) +
+             alField('주 소정근로시간 (시간)', 'weeklyHours', { attrs: ' min="0" max="52" step="1"' }) +
+             alField('1주 근로일수 (일)', 'workDays', { attrs: ' min="1" max="7" step="1"' }) +
+             alField('기관 / 학교 구분 (초단시간 적용 시기)', 'orgType', { select: [['institution', '기관 — 초단시간 2027. 1. 1.부터'], ['school', '학교 — 초단시간 2027. 3. 1.부터']] }) +
+             alField('퇴직 사유', 'exitReason', { select: [['expire', '계약 만료 (1년 미만 기간제 — 공정수당 대상)'], ['resign', '중도 사직 (1년 미만 계약 — 실제 근무기간 구간 지급)'], ['resign_long', '1년 이상 계약 중 임의 사직 (공정수당 미지급)'], ['convert', '1년 이상 장기계약 전환·퇴직금 지급 대상 (공정수당 미지급)'], ['excluded', '그 밖의 비대상 (무기계약·대체인력·만 60세 이상 재취업·용역 등)']] }) +
+             alField('현재 임금 입력 방식', 'payMode', { select: [['hourly', '시급 입력 (현재 시급)'], ['monthly', '월 정액임금 직접 입력 (최저임금 산입 항목 합계)']] }) +
+             alField('미사용 연차일수 (일)', 'unusedDays', { opt: true, attrs: ' min="0" step="0.5"' }) +
+             alField('현재 시급 (원 — 시급 방식)', 'currentHourly', { opt: true, attrs: ' min="0" step="10"' }) +
+             alField('월 정액임금 (원 — 월 방식: 기본급+근속수당+정액급식비+직무수당)', 'currentMonthly', { opt: true, attrs: ' min="0" step="1000"', ph: '예: 2,334,500' }) +
+      '    </div>' +
+      '    <p class="hint">현재 시급(또는 월 정액임금)은 <b>최저임금 산입 항목</b>(기본급·근속수당·정액급식비·직무수당) 기준입니다. 가족수당·정기상여금·명절휴가비·맞춤형복지비는 산입하지 않습니다. 주 15시간 미만은 초단시간으로 주휴·연차수당을 별도 계산합니다.</p>' +
+      '    <div id="al-period-note"></div>' +
+      '  </div>' +
+      '  <div class="card">' +
+      '    <h2><span class="step-no">6</span>연내 합산 · 기지급 공정수당 차감 <small class="muted">(선택)</small></h2>' +
+      '    <p class="hint">동일 기관(학교)에서 연내 2회 이상 채용된 경우 연도별 근로계약 기간을 합산합니다(기관 1. 1.~12. 31., 학교 3. 1.~2월 말 — 2027회계연도 한정 2026회계연도와 걸친 경우 2027회계연도에 합산). 합산 후 남은 일은 <b>30일을 1개월로 환산</b>합니다. 이전 학교(기관)에서 이미 받은 공정수당은 차감액에 넣으세요.</p>' +
+      '    <div class="form-grid cols-4">' +
+             alField('이전 계약기간 — 개월', 'priorMonths', { opt: true, attrs: ' min="0" step="1"' }) +
+             alField('이전 계약기간 — 일', 'priorDays', { opt: true, attrs: ' min="0" step="1"' }) +
+             alField('이전 기지급 공정수당 차감액 (원)', 'prevPaid', { opt: true, attrs: ' min="0" step="1000"' }) +
+      '    </div>' +
+      '    <div id="al-one-result"></div>' +
+      '  </div>' +
+      '</div>' +
+
+      /* ---------- 6-2 주휴일 판정 ---------- */
+      '<div class="subpanel hidden" data-al-sub="weekly" id="al-panel-weekly">' +
+      '  <div class="card">' +
+      '    <div class="card-head"><h2><span class="step-no">6</span>주휴일·주휴수당 판정기</h2><span class="count-badge" id="al-weekly-badge"></span></div>' +
+      '    <p class="hint">「근로기준법」 제55조 — 사용자는 근로자에게 1주에 평균 1회 이상의 유급휴일(주휴일, 통상 일요일)을 보장해야 하며, <b>① 1주 소정근로시간 15시간 이상 ② 1주 소정근로일 개근 ③ 주휴일까지 근로관계 유지</b>를 모두 충족하면 주휴수당(1일 평균 근로시간 × 적정임금 반영 통상시급)이 발생합니다.</p>' +
+      '    <div class="form-grid cols-4">' +
+             alWField('해당 주 시작일', 'start', { type: 'date' }) +
+             alWField('해당 주 종료일', 'end', { type: 'date' }) +
+             alWField('결근일수 (0 = 1주 개근)', 'absentDays', { attrs: ' min="0" max="7" step="1"' }) +
+             alWField('기관 / 학교 구분 (초단시간 적용 시기)', 'orgType', { select: [['institution', '기관 — 2027. 1. 1.부터'], ['school', '학교 — 2027. 3. 1.부터']] }) +
+             alWField('시급 (원)', 'hourlyRate', { attrs: ' min="0" step="10"' }) +
+      '    </div>' +
+      '    <div class="form-grid cols-4">' + dayInputs + '</div>' +
+      '    <div class="check-grid">' +
+      '      <label class="check-line-block"><input type="checkbox" data-wf="keptThroughHoliday"' + (S.allowance.weekly.keptThroughHoliday ? ' checked' : '') + '><span><b>주휴일(통상 일요일)까지 근로관계 유지</b><small>2027-01-04~01-10 예시: 다음 주 근무가 없어도 주휴일까지 재직이면 발생</small></span></label>' +
+      '      <label class="check-line-block"><input type="checkbox" data-wf="nextWeekWork"' + (S.allowance.weekly.nextWeekWork ? ' checked' : '') + '><span><b>다음 주에도 근무 예정 (참고)</b><small>주휴일까지 재직이면 다음 주 근무가 없어도 주휴수당은 발생합니다</small></span></label>' +
+      '      <label class="check-line-block"><input type="checkbox" data-wf="useAdequate"' + (S.allowance.weekly.useAdequate ? ' checked' : '') + '><span><b>적정임금(시급 12,626원) 반영</b><small>시급이 12,626원보다 낮으면 12,626원 적용</small></span></label>' +
+      '    </div>' +
+      '    <div class="banner info" id="al-wk-total"></div>' +
+      '    <div id="al-weekly-result"></div>' +
+      '  </div>' +
+      '</div>' +
+
+      /* ---------- 6-3 핵심 지침 ---------- */
+      '<div class="subpanel hidden" data-al-sub="guide" id="al-panel-guide">' +
+      '  <div class="card">' +
+      '    <h2><span class="step-no">6</span>핵심 지침 한눈에 정리 <small class="muted">(공정수당 · 적정임금 · 연차미사용수당 · 주휴수당)</small></h2>' +
+      '    <p class="hint">지급 대상 · 시기 · 함정 포인트를 카드로 정리했습니다. 카드를 누르면 접거나 펼칠 수 있습니다.</p>' +
+      '    <div id="al-guide-cards"></div>' +
+      '  </div>' +
+      '</div>';
+  }
+
+  function renderAllowanceOne() {
+    if (!S.allowance) return;
+    var c = DOC.allowanceCalc(S.allowance.one);
+    lastAllowCalc = c;
+    var ab = el('al-one-badge');
+    if (ab) ab.textContent = c.valid ? (c.allow.eligible ? '공정수당 ' + commaJs(c.allow.amount) + '원' : '공정수당 대상 아님') + ' · ' + c.months + '개월' + (c.remDays ? ' ' + c.remDays + '일' : '') : '기간 미입력';
+    var orgLabel = c.orgType === 'school' ? '학교(초단시간 2027. 3. 1.)' : '기관(초단시간 2027. 1. 1.)';
+    var pn = el('al-period-note');
+    if (pn) {
+      if (!c.valid) pn.innerHTML = '<div class="banner err" id="al-period-banner"><b>계약 시작일·종료일을 확인하세요.</b> 종료일이 시작일보다 빠르거나 비어 있습니다.</div>';
+      else pn.innerHTML = '<div class="banner info" id="al-period-banner"><b>계약기간 ' + c.months + '개월' + (c.remDays ? ' ' + c.remDays + '일' : '') + '</b> (총 ' + commaJs(c.totalDays) + '일 · 종료일 포함 달력 계산) · 주 ' + c.weekly + '시간 · 1주 ' + c.workDays + '일 · 1일 평균 <b>' + c.dailyAvg + '시간</b> · 월 임금 산정시간 <b>' + commaJs(c.monthlyHours) + '시간</b> · ' + orgLabel + ' · 퇴직 사유: ' + esc(ALLOW_EXIT_LABEL[c.exitReason] || c.exitReason) + (c.hasPrior ? ' · 연내 합산 ' + c.combinedMonths + '개월 ' + c.combinedDays + '일' : '') + '</div>';
+    }
+    var box = el('al-one-result'); if (!box) return;
+    var a = c.allow, ad = c.adequate, lv = c.leave, ul = c.ultra;
+    var ultraTotal = ul.isUltra && ul.applied && !ul.excluded ? (ul.weeklyPay + ul.leavePay) : 0;
+    var ultraSmall = !ul.isUltra ? '주 ' + c.weekly + '시간 — 주 15시간 이상(초단시간 아님)' : (ul.excluded ? '무기계약직 초단시간 — 적용 제외' : (ul.applied ? '주휴 ' + commaJs(ul.weeklyPay) + ' + 연차 ' + commaJs(ul.leavePay) + ' (' + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + ')' : '적용 시기 전 — ' + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + '부터(참고 금액)'));
+    var html = '<div class="summary-cards cols-2x">' +
+      '<div class="sum-card pay"><span>1) 공정수당 (1년 미만 기간제)</span><strong id="al-allow">' + (a.eligible ? commaJs(a.amount) + '원' : '0원') + '</strong><small>' + esc(a.eligible ? (a.bracket + (a.hasPrior ? ' · 연내 합산 ' + c.combinedMonths + '개월 ' + c.combinedDays + '일' : '')) : a.reason) + '</small></div>' +
+      '<div class="sum-card deduct"><span>2) 2027년 적정임금 보전액 (월)</span><strong id="al-gap">' + (ad.applicable ? commaJs(ad.gap) + '원' : '해당 없음') + '</strong><small>' + (ad.applicable ? '적정임금 월 ' + commaJs(ad.adequateMonthly) + '원(12,626원 × ' + commaJs(ad.monthlyHours) + '시간) vs 현재 월 정액임금 ' + commaJs(ad.curMonthly) + '원' : '비대상 또는 현재 임금 미입력') + '</small></div>' +
+      '<div class="sum-card net"><span>3) 연차휴가미사용수당</span><strong id="al-leave">' + commaJs(lv.pay) + '원</strong><small>' + commaJs(lv.hourly) + '원 × ' + lv.dailyAvg + '시간 × ' + lv.unusedDays + '일 (10원 미만 절사)</small></div>' +
+      '<div class="sum-card ' + (ultraTotal > 0 ? 'pay' : 'deduct') + '"><span>4) 초단시간 주휴·연차수당</span><strong id="al-ultra">' + (ultraTotal > 0 ? commaJs(ultraTotal) + '원' : '해당 없음') + '</strong><small>' + esc(ultraSmall) + '</small></div>' +
+      '</div>';
+
+    var bracketRows = (D.FAIR.allowanceTable || []).map(function (r) {
+      var on = a.eligible && a.bracket === r.label;
+      return '<tr' + (on ? ' class="eligible"' : '') + '><td>' + esc(r.label) + '</td><td class="num">' + commaJs(r.amount) + '원' + (on ? ' ◀ 현재' : '') + '</td></tr>';
+    }).join('');
+    html += '<div class="detail-box" id="al-detail-allow">' +
+      '<h3>1) 공정수당 — ' + (a.eligible ? '지급 대상' : '지급 대상 아님') + '</h3>' +
+      (a.eligible
+        ? '<div class="banner ok" id="al-allow-banner"><b>' + esc(a.bracket) + ' — ' + commaJs(a.amount) + '원</b><br>산정: ' + esc(a.calc) + ((a.hasPrior || a.paidPrev > 0) ? '<br>연내 합산 ' + c.combinedMonths + '개월 ' + c.combinedDays + '일 · 합산 총액 ' + commaJs(a.totalAmount) + '원 − 기지급 차감 ' + commaJs(a.paidPrev) + '원 → 이번 지급 ' + commaJs(a.amount) + '원' : '') + '<br>지급 시기: 퇴직 후 14일 이내 지급 원칙(계약 만료 시 일시 지급 · 임금 아님 · 소득세법상 퇴직소득)</div>'
+        : '<div class="banner ' + (a.status === 'invalid' ? 'err' : 'info') + '" id="al-allow-banner"><b>공정수당: ' + esc(a.reason) + '</b></div>') +
+      '<div class="table-scroll"><table class="grid-table" id="al-bracket-table"><thead><tr><th>근무기간 (1주 40시간 기준)</th><th class="num">공정수당</th></tr></thead><tbody>' + bracketRows + '</tbody></table></div>' +
+      '<p class="hint">(초)단시간은 소정근로시간 비례(원단위 절사) · 1개월 미만은 382,000원을 달력상 총일수(마지막 근무일이 속한 달의 총일수) 기준 계약 일수만큼 일할 · 방학은 근무기간에 포함 · 동일 기관 연내 2회 이상 채용은 계약기간 합산(30일 = 1개월). 퇴직 시점이 2027. 1. 1. 이후인 기간제 노동자부터 적용하며, 2026. 12. 31.이 마지막 근무일이면 미대상입니다.</p></div>';
+
+    html += '<div class="detail-box" id="al-detail-adequate"><h3>2) 2027년 적정임금 보전액</h3>' +
+      (ad.applicable
+        ? '<div class="banner ' + (ad.gap > 0 ? 'warn' : 'ok') + '" id="al-gap-banner"><b>' + (ad.gap > 0 ? '보전액 월 ' + commaJs(ad.gap) + '원' : '적정임금 이상 — 보전액 없음') + '</b><br>적정임금 월액 = 12,626원 × ' + commaJs(ad.monthlyHours) + '시간 = <b>' + commaJs(ad.adequateMonthly) + '원</b> · 현재 월 정액임금 ' + commaJs(ad.curMonthly) + '원(시급 환산 ' + commaJs(ad.curHourlyEquiv) + '원) → 보전액 <b>' + commaJs(ad.gap) + '원</b><br>산입: 기본급·근속수당·정액급식비·직무수당 / 제외: 가족수당·정기상여금·명절휴가비·맞춤형복지비 · 보전액은 통상임금에 해당 → 통상시급 ' + commaJs(ad.effHourly) + '원</div>'
+        : '<div class="banner info" id="al-gap-banner"><b>적정임금: ' + (c.exitReason === 'excluded' ? '공정수당 비대상 유형(무기계약·대체인력 등)은 적정임금 대상이 아닙니다.' : '현재 임금(시급 또는 월 정액임금)을 입력하면 보전액을 계산합니다.') + '</b></div>') +
+      '<p class="hint">대상: 공공부문 직접고용 기간제 노동자 중 월 정액임금이 당해연도 적정임금(최저임금의 118%)에 미치지 못하는 자(1년 미만 여부 무관) · 2027. 1. 1.부터 적용(학교·기관 동일) · 임금 지급일에 급여와 함께 지급 · 1유형 초과 직종 해당 없음 · 근속수당 요건 충족 시 감액·미적용 가능 · 시급이 12,626원을 초과하면 보전 대상 아님.</p></div>';
+
+    html += '<div class="detail-box" id="al-detail-leave"><h3>3) 연차휴가미사용수당</h3>' +
+      '<div class="banner info" id="al-leave-banner"><b>' + commaJs(lv.hourly) + '원 × ' + lv.dailyAvg + '시간 × ' + lv.unusedDays + '일 = ' + commaJs(lv.pay) + '원</b><br>적정임금(또는 더 높은 해당 시급) × 1일 평균 근로시간(1주 소정근로시간 ' + c.weekly + '시간 ÷ 1주 근로일수 ' + c.workDays + '일 = ' + lv.dailyAvg + '시간, 소수점 둘째자리에서 반올림) × 미사용 일수 · 10원 미만 절사(지침 예시 방식) · 연차휴가 청구권을 먼저 보장한 뒤 미사용분을 보상하며 퇴직일로부터 14일 이내 지급합니다.</div></div>';
+
+    html += '<div class="detail-box" id="al-detail-ultra"><h3>4) 초단시간(주 15시간 미만) 주휴수당 · 연차수당</h3>';
+    if (!ul.isUltra) html += '<div class="banner info" id="al-ultra-banner"><b>주 15시간 이상 — 초단시간 대상이 아닙니다.</b> 주휴수당은 「주휴일·주휴수당 판정기」에서 판정하세요(초단시간 주휴·연차수당 지침은 주 15시간 미만 기간제에 적용됩니다).</div>';
+    else if (ul.excluded) html += '<div class="banner info" id="al-ultra-banner"><b>초단시간 주휴·연차수당: 무기계약직 초단시간 노동자는 적용 제외</b> — 무기계약직 초단시간 노동자는 이 지침의 적용 대상에서 제외됩니다.</div>';
+    else html += '<div class="banner ' + (ul.applied ? 'ok' : 'warn') + '" id="al-ultra-banner"><b>' + (ul.applied ? '적용 대상 기간 — ' : '아직 적용 시기 전 — ') + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + '부터</b><br>' +
+      '주휴수당 = ' + commaJs(ul.rate) + '원 × ' + ul.dailyAvg + '시간(1주 ' + c.weekly + '시간 ÷ ' + c.workDays + '일, 소수점 둘째자리에서 반올림) = <b>' + commaJs(ul.weeklyPay) + '원</b> (10원 미만 절사)<br>' +
+      '연차수당 = ' + commaJs(ul.rate) + '원 × ' + ul.dailyAvg + '시간 × ' + lv.unusedDays + '일 = <b>' + commaJs(ul.leavePay) + '원</b>' +
+      (ul.applied ? '' : '<br>계약 종료일(' + U.fmtK(c.end) + ')이 적용일(' + U.fmtK(ul.applyFrom) + ') 이전이라 아직 이 지침에 따른 주휴·연차수당은 적용되지 않습니다(참고 금액).') +
+      (ul.ownRate ? '<br>시급이 적정임금보다 높아 본인 시급을 적용했습니다.' : '<br>시급이 12,626원보다 낮아 적정임금 12,626원을 적용했습니다.') + '</div>';
+    html += '<p class="hint">적용 대상: 근로계약을 체결한 초단시간 노동자(무기계약직 초단시간 제외) · 적용시기: 기관 2027. 1. 1. / 학교 2027. 3. 1.부터 산정 · 주휴수당은 임금 지급일에 정기 지급 · 동일교·타교에서 추가 초단시간 근로계약을 맺은 경우 소정근로시간을 합산하여 산정.</p></div>';
+    box.innerHTML = html;
+  }
+
+  function renderAllowanceWeekly() {
+    if (!S.allowance) return;
+    var c = DOC.weeklyHolidayCalc(S.allowance.weekly);
+    lastWeekCalc = c;
+    var badge = el('al-weekly-badge');
+    if (badge) { badge.textContent = c.eligible ? '주휴수당 발생' : '주휴수당 미발생'; badge.style.background = c.eligible ? '#e9f6ee' : '#fff3d1'; badge.style.color = c.eligible ? '#1b7a3d' : '#8f5c00'; }
+    var tot = el('al-wk-total');
+    if (tot) tot.innerHTML = '<b>주 소정근로시간 ' + c.weekly + '시간</b> (1주 근로일 ' + c.workDays + '일 · 1일 평균 ' + c.dailyAvg + '시간)' + (c.holidayIso ? ' · 주휴일(일요일) <b>' + U.fmtKD(c.holidayIso) + '</b>' : '') + (c.hasRange && c.weekLen !== 7 ? ' · ⚠ 입력 기간이 ' + c.weekLen + '일입니다(월~일 7일 권장)' : '');
+    var box = el('al-weekly-result'); if (!box) return;
+    function vItem(ok, title, small) { return '<div class="v-item ' + (ok ? 'ok' : 'warn') + '"><span class="v-ico">' + (ok ? '✓' : '!') + '</span><div><b>' + title + '</b><small>' + small + '</small></div></div>'; }
+    var html = '';
+    if (!c.hasRange) html += '<div class="banner err" id="al-weekly-verdict"><b>주 시작일·종료일을 입력하세요.</b> 종료일이 시작일보다 빠르거나 비어 있습니다.</div>';
+    else if (c.eligible) html += '<div class="banner ok" id="al-weekly-verdict"><b>법정 주휴수당 발생 — ' + commaJs(c.pay) + '원</b> (' + commaJs(c.rate) + '원 × ' + c.dailyAvg + '시간 · 10원 미만 절사). ' + (c.nextWeekWork ? '다음 주 근무 예정까지 확인되었습니다.' : '다음 주 근무 예정이 없어도 주휴일까지 근로관계가 유지되어 발생합니다.') + '</div>';
+    else {
+      var why = [];
+      if (!c.over15) why.push('주 소정근로시간 ' + c.weekly + '시간으로 15시간 미만');
+      if (!c.fullAttendance) why.push('결근 ' + c.absentDays + '일로 1주 개근 아님');
+      if (!c.kept) why.push('주휴일(' + (c.holidayIso ? U.fmtK(c.holidayIso) : '일요일') + ')까지 근로관계 미유지');
+      html += '<div class="banner err" id="al-weekly-verdict"><b>법정 주휴수당 미발생</b> — ' + esc(why.join(' · ')) + '. 주 15시간 이상 · 1주 소정근로일 개근 · 주휴일까지 근로관계 유지 세 요건을 모두 충족해야 합니다.</div>';
+    }
+    html += '<div class="validation-list" style="margin-bottom:10px">' +
+      vItem(c.over15, '① 1주 소정근로시간 15시간 이상', '주 ' + c.weekly + '시간(월~일 입력 합계) — ' + (c.over15 ? '충족' : '15시간 미만')) +
+      vItem(c.fullAttendance, '② 1주 소정근로일 개근', '결근 ' + c.absentDays + '일 — ' + (c.fullAttendance ? '개근' : '결근 있음')) +
+      vItem(c.kept, '③ 주휴일까지 근로관계 유지', (c.holidayIso ? '주휴일 ' + U.fmtKD(c.holidayIso) + ' — ' : '') + (c.kept ? '재직 유지' : '근로관계 종료')) +
+      '</div>';
+    if (c.eligible) html += '<div class="banner info" id="al-weekly-formula"><b>산정:</b> ' + commaJs(c.rate) + '원(통상시급' + (c.useAdequate && c.rate > c.rateIn ? ' — 적정임금 반영' : '') + ') × ' + c.dailyAvg + '시간(1주 ' + c.weekly + '시간 ÷ ' + c.workDays + '일) = <b>' + commaJs(c.pay) + '원</b> (10원 미만 절사) · 주휴수당은 근로계약상 임금 지급일에 정기 지급합니다.</div>';
+    html += '<div class="banner info" id="al-weekly-example"><b>경계 사례:</b> 2027-01-04(월)~2027-01-10(일) 주 15시간(3시간×5일) 개근 — 다음 주 근무가 없어도 주휴일인 2027-01-10(일요일)까지 근로관계가 유지되면 주휴수당이 발생합니다(12,626원 × 3시간 = 37,870원). 반대로 주휴일 전에 근로관계가 끝나면(예: 2027-01-08 금요일 종료) 발생하지 않습니다.</div>';
+    if (c.isUltra) html += '<div class="banner ' + (c.ultraApplied ? 'warn' : 'info') + '" id="al-weekly-ultra"><b>초단시간(주 15시간 미만):</b> 근로기준법상 법정 주휴수당은 발생하지 않습니다. 다만 2027년 「교육공무직 공정수당 및 적정임금 등 지급 요령」에 따라 ' + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + '부터 초단시간 주휴수당이 별도로 적용됩니다(무기계약직 초단시간 제외) — ' + commaJs(c.rate) + '원 × ' + c.dailyAvg + '시간 = <b>' + commaJs(c.ultraWeekly) + '원</b>' + (c.ultraApplied ? '' : ' (아직 적용 시기 전 — 참고 금액)') + '.</div>';
+    html += '<p class="hint">주휴수당 = 1일 평균 근로시간 × 통상시급(적정임금 반영 시 12,626원 이상). 「적정임금 반영」을 끄면 입력 시급을 그대로 사용합니다. 결근이 1일이라도 있으면 그 주는 미발생입니다.</p>';
+    box.innerHTML = html;
+  }
+
+  function renderAllowanceGuide() {
+    var box = el('al-guide-cards'); if (!box) return;
+    var FAIR = D.FAIR || {};
+    var html = '<div class="banner info"><b>근거:</b> ' + esc(AG.basis) + '<br>2027년 최저임금 ' + commaJs(AG.minWage2027) + '원(' + esc(AG.minWageNotice) + ') · 적정임금 시급 ' + commaJs(AG.adequateHourly2027) + '원(최저임금의 118%) · 전일제(월 209시간) ' + commaJs(AG.adequateMonthly2027) + '원</div>';
+    html += AG.cards.map(function (card) {
+      return '<details class="salary-details guide-card" open data-guide="' + card.id + '"><summary>' + card.icon + ' ' + esc(card.title) + '</summary>' +
+        '<div class="table-scroll"><table class="grid-table guide-table"><tbody>' +
+        card.rows.map(function (r) { return '<tr><th style="width:20%">' + esc(r[0]) + '</th><td>' + esc(r[1]) + '</td></tr>'; }).join('') +
+        '</tbody></table></div></details>';
+    }).join('');
+    var t1 = '<div class="table-scroll"><table class="grid-table" id="al-guide-bracket"><thead><tr><th>근무기간(1주 40시간 기준)</th><th class="num">공정수당</th></tr></thead><tbody>' + (FAIR.allowanceTable || []).map(function (r) { return '<tr><td>' + esc(r.label) + '</td><td class="num">' + commaJs(r.amount) + '원</td></tr>'; }).join('') + '</tbody></table></div>';
+    var t2 = '<div class="table-scroll"><table class="grid-table" id="al-guide-jobrates"><thead><tr><th>직종</th><th>구분</th><th class="num">최저임금 해당 항목 총액</th><th class="num">적정임금</th><th class="num">보전액</th></tr></thead><tbody>' + Object.keys(FAIR.jobRates || {}).map(function (k) { var r = FAIR.jobRates[k]; return '<tr><td>' + esc(k) + '</td><td>' + esc(r.type) + '</td><td class="num">' + commaJs(r.base) + '</td><td class="num">' + commaJs(r.adequate) + '</td><td class="num">' + (r.gap ? commaJs(r.gap) : '없음') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    html += '<details class="salary-details guide-card" open data-guide="tables"><summary>📊 참고 표 — 2027년 공정수당 지급표 · 직종별 적정임금 보전액 (2026년 보수 기준)</summary>' +
+      '<h3>2027년 공정수당 지급표 (1주 40시간 기준)</h3>' + t1 +
+      '<h3>직종별 적정임금 보전액 (2026년 보수 기준, 근속수당 미적용 시, 월 기준)</h3>' + t2 +
+      '<p class="hint">세부 지급 요령 원문(학교지원과-14484, 2026. 12. 16.)의 표를 축약한 참고값입니다. 실제 지급 전 원문과 최신 보수표를 확인하세요.</p></details>';
+    box.innerHTML = html;
+  }
+
+  function switchAllowanceSub(sub) {
+    if (!S.allowance) return;
+    S.allowance.sub = sub;
+    qsa('#al-subnav .chip').forEach(function (c) { c.classList.toggle('active', c.getAttribute('data-al-sub') === sub); });
+    qsa('#tab-allowance .subpanel[data-al-sub]').forEach(function (p) { p.classList.toggle('hidden', p.getAttribute('data-al-sub') !== sub); });
+  }
+  function allowanceFieldChange(field, val) {
+    var a = S.allowance.one;
+    if (['weeklyHours', 'workDays', 'currentHourly', 'currentMonthly', 'unusedDays', 'priorMonths', 'priorDays', 'prevPaid'].indexOf(field) >= 0) a[field] = (val === '' || val == null) ? '' : Number(val);
+    else a[field] = val;
+    renderAllowanceOne();
+  }
+  function allowanceWeeklyChange(field, val) {
+    var w = S.allowance.weekly;
+    if (field.indexOf('h') === 0 && field.length === 2) w.hours[Number(field.charAt(1))] = (val === '' || val == null) ? 0 : Number(val);
+    else if (field === 'absentDays') w.absentDays = (val === '' || val == null) ? 0 : Number(val);
+    else if (field === 'hourlyRate') w.hourlyRate = (val === '' || val == null) ? '' : Number(val);
+    else if (field === 'keptThroughHoliday' || field === 'nextWeekWork' || field === 'useAdequate') w[field] = !!val;
+    else w[field] = val;
+    renderAllowanceWeekly();
+  }
+  function bindAllowanceEvents() {
+    var panel = el('tab-allowance'); if (!panel) return;
+    function handle(tg) {
+      var af = tg.getAttribute('data-af'); if (af) { allowanceFieldChange(af, readInput(tg)); return true; }
+      var wf = tg.getAttribute('data-wf'); if (wf) { allowanceWeeklyChange(wf, readInput(tg)); return true; }
+      return false;
+    }
+    panel.addEventListener('change', function (ev) {
+      var tg = ev.target; if (!tg || !tg.getAttribute) return;
+      if (tg.tagName === 'INPUT' && (tg.type === 'text' || tg.type === 'number')) return;
+      handle(tg);
+    });
+    panel.addEventListener('input', function (ev) {
+      var tg = ev.target; if (!tg || !tg.getAttribute) return;
+      if (tg.tagName === 'SELECT' || tg.type === 'checkbox' || tg.type === 'date') return;
+      handle(tg);
+    });
+    panel.addEventListener('click', function (ev) {
+      var tg = ev.target.closest ? ev.target.closest('button') : null;
+      if (!tg) return;
+      if (tg.hasAttribute('data-al-sub')) switchAllowanceSub(tg.getAttribute('data-al-sub'));
+    });
+  }
+
+  /* =====================================================================
      초기화
      ===================================================================== */
   function switchTab(tab) {
@@ -4515,7 +5657,11 @@
     if (nbPanel) nbPanel.classList.toggle('hidden', tab !== 'neulbom');
     var subPanel = el('tab-substitute');
     if (subPanel) subPanel.classList.toggle('hidden', tab !== 'substitute');
-    try { history.replaceState(null, '', tab === 'staff' ? '#staff' : tab === 'neulbom' ? '#neulbom' : tab === 'substitute' ? '#substitute' : '#teacher'); } catch (e) { /* ignore */ }
+    var prPanel = el('tab-payroll');
+    if (prPanel) prPanel.classList.toggle('hidden', tab !== 'payroll');
+    var alPanel = el('tab-allowance');
+    if (alPanel) alPanel.classList.toggle('hidden', tab !== 'allowance');
+    try { history.replaceState(null, '', tab === 'staff' ? '#staff' : tab === 'neulbom' ? '#neulbom' : tab === 'substitute' ? '#substitute' : tab === 'payroll' ? '#payroll' : tab === 'allowance' ? '#allowance' : '#teacher'); } catch (e) { /* ignore */ }
   }
 
   function init() {
@@ -4523,6 +5669,8 @@
     S.staff = defaultStaff();
     S.neulbom = defaultNeulbom();
     S.substitute = defaultSubstitute();
+    S.payroll = defaultPayroll();
+    S.allowance = defaultAllowance();
     loadInstitution();
     loadSchoolInfo();
 
@@ -4530,6 +5678,8 @@
     el('tab-staff').innerHTML = staffShellHtml();
     el('tab-neulbom').innerHTML = neulbomShellHtml();
     el('tab-substitute').innerHTML = substituteShellHtml();
+    if (el('tab-payroll')) el('tab-payroll').innerHTML = payrollShellHtml();
+    if (el('tab-allowance')) el('tab-allowance').innerHTML = allowanceShellHtml();
 
     /* 읍면동 옵션 */
     var areaSel = el('cls-area');
@@ -4549,18 +5699,26 @@
     bindStaffEvents();
     bindNeulbomEvents();
     bindSubstituteEvents();
+    bindPayrollEvents();
+    bindAllowanceEvents();
     subRenderAgents();
 
     qsa('.main-tab').forEach(function (b) {
       b.addEventListener('click', function () { switchTab(b.getAttribute('data-tab')); });
     });
-    switchTab(location.hash === '#staff' ? 'staff' : location.hash === '#neulbom' ? 'neulbom' : location.hash === '#substitute' ? 'substitute' : 'teacher');
+    switchTab(location.hash === '#staff' ? 'staff' : location.hash === '#neulbom' ? 'neulbom' : location.hash === '#substitute' ? 'substitute' : location.hash === '#payroll' ? 'payroll' : location.hash === '#allowance' ? 'allowance' : 'teacher');
 
     refreshTeacher({ rebuildBasic: true });
     renderAllowList();
     refreshStaff({});
     renderNeulbomSummary();
     renderSubstitute();
+    renderPayrollOne();
+    renderPayrollBatch(true);
+    renderLeaveRetire();
+    renderAllowanceOne();
+    renderAllowanceWeekly();
+    renderAllowanceGuide();
 
     /* 인쇄 후 정리 */
     window.addEventListener('afterprint', function () { /* print-root는 화면에서 숨김 상태 유지 */ });

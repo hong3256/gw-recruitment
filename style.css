@@ -79,14 +79,14 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   background: #fff;
   border-bottom: 1px solid var(--line);
   box-shadow: 0 2px 8px rgba(18, 42, 74, 0.06);
-  display: flex; justify-content: center; gap: 10px;
+  display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 10px;
   padding: 10px 14px;
   overflow-x: auto;
 }
 .main-tab {
-  display: flex; align-items: center; gap: 10px;
-  min-width: 280px; max-width: 420px; flex: 1 1 320px;
-  padding: 10px 16px; border-radius: 12px; cursor: pointer;
+  display: flex; align-items: center; gap: 9px;
+  min-width: 200px; max-width: 420px; flex: 1 1 200px;
+  padding: 9px 13px; border-radius: 12px; cursor: pointer;
   background: #f4f7fb; border: 1.5px solid transparent; text-align: left;
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
 }
@@ -476,6 +476,28 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 }
 @media (max-width: 680px) { .sub-form-outforms { grid-template-columns: 1fr; } }
 
+/* ---------- 탭5 교육공무직 급여 · 탭6 2027 공정수당 ---------- */
+.summary-cards.cols-2x { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.detail-box { border: 1px solid var(--line-soft); border-radius: 11px; padding: 12px 14px; margin: 10px 0; background: #fcfdfe; }
+.detail-box h3 { margin: 0 0 6px; font-size: 15px; color: var(--navy); }
+.detail-box .banner { margin-top: 4px; }
+#prb-edit-table select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; }
+#prb-edit-table .cell-num { width: 64px; }
+#prb-edit-table td { vertical-align: middle; }
+#prb-out-table th, #prb-out-table td { white-space: nowrap; }
+#prb-tsv { font-family: "D2Coding", "Consolas", "Malgun Gothic", monospace; font-size: 12px; line-height: 1.5; white-space: pre; }
+#pr-slip-text, #prb-change { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; font-family: "D2Coding", "Consolas", "Malgun Gothic", monospace; font-size: 12.5px; line-height: 1.55; background: #f7f9fc; border: 1px solid #d5dce6; border-radius: 8px; padding: 12px 14px; margin: 6px 0 0; }
+#prb-neis-table tr.neis-bad td { background: #fdecea; font-weight: 700; }
+.guide-card { border: 1px solid var(--line-soft); border-radius: 11px; padding: 8px 13px; margin: 9px 0; background: #fcfdfe; }
+.guide-card summary { font-size: 15px; color: var(--navy); padding: 4px 0; }
+.guide-card .guide-table { margin-top: 6px; }
+.guide-card .guide-table th { white-space: normal; text-align: left; vertical-align: top; background: #f3f6fa; }
+.guide-card h3 { margin: 12px 0 4px; }
+@media (max-width: 680px) {
+  .summary-cards.cols-2x { grid-template-columns: 1fr; }
+  #prb-edit-table .cell-num { width: 52px; }
+}
+
 /* ---------- 인쇄 (A4 세로 꽉 차게) ---------- */
 #print-root { display: none; }
 
@@ -555,7 +577,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   .masthead { padding: 14px 14px 12px; }
   .brand-text h1 { font-size: 19px; }
   .brand-mark { width: 44px; height: 44px; font-size: 13px; }
-  .main-tabs { justify-content: flex-start; padding: 8px 10px; }
+  .main-tabs { justify-content: flex-start; padding: 8px 10px; flex-wrap: nowrap; }
   .main-tab { min-width: 250px; flex: 0 0 auto; }
   .mt-ico { font-size: 21px; }
   .mt-body b { font-size: 14.5px; }
