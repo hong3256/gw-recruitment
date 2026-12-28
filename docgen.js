@@ -47,6 +47,39 @@
     return toISO(nd);
   }
   function daysInMonth(y, m0) { return new Date(y, m0 + 1, 0).getDate(); }
+
+  /* ---------- 통일된 종료일 포함 달력상 기간 계산 ----------
+     종료일 다음 날(end + 1일) 기준으로 월/일 차이를 계산한다.
+     예) 2027-02-01~2027-02-28 → 2027-03-01 기준 정확히 1개월
+         2027-01-01~2027-06-30 → 2027-07-01 기준 정확히 6개월
+         2027-01-01~2027-06-29 → 2027-06-30 기준 5개월(6개월 미만) */
+  function calendarMonths(start, end) {
+    var d1 = parseISO(start), dEnd = parseISO(end);
+    if (!d1 || !dEnd) return null;
+    if (diffDays(start, end) < 0) return null;
+    var d2 = parseISO(addDays(end, 1));
+    var m = (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth());
+    if (d2.getDate() < d1.getDate()) m -= 1;
+    return Math.max(0, m);
+  }
+  function calendarPeriod(start, end) {
+    if (calendarMonths(start, end) == null) return null;
+    var months = calendarMonths(start, end);
+    var e1 = addDays(end, 1);
+    var anchor = addMonths(start, months);
+    var rem = Math.max(0, diffDays(anchor, e1));
+    return { months: months, remainderDays: rem, totalDays: diffDays(start, end) + 1 };
+  }
+  function monthsAtLeast(start, end, n) {
+    var m = calendarMonths(start, end);
+    return m != null && m >= n;
+  }
+  /* 종료일 포함 달력상 기간의 소수 개월(경계는 정확히 정수, 나머지 일수는 /30.44) */
+  function calendarMonthsExact(start, end) {
+    var p = calendarPeriod(start, end);
+    if (!p) return 0;
+    return p.months + p.remainderDays / 30.44;
+  }
   function fmtK(iso) {
     var d = parseISO(iso); if (!d) return '';
     return d.getFullYear() + '. ' + pad2(d.getMonth() + 1) + '. ' + pad2(d.getDate()) + '.';
@@ -82,6 +115,7 @@
   window.GWUtil = {
     DAY_KO: DAY_KO, parseISO: parseISO, toISO: toISO, addDays: addDays, diffDays: diffDays,
     weekday: weekday, addMonths: addMonths, daysInMonth: daysInMonth,
+    calendarMonths: calendarMonths, calendarPeriod: calendarPeriod, monthsAtLeast: monthsAtLeast, calendarMonthsExact: calendarMonthsExact,
     fmtK: fmtK, fmtKD: fmtKD, comma: comma, won: won, trunc10: trunc10,
     isHoliday: isHoliday, holidayName: holidayName, prevBusinessDay: prevBusinessDay, pad2: pad2
   };
@@ -685,9 +719,9 @@
     } else if (calc.weekRows && calc.weekRows.length) {
       m.push({ t: 'h2', text: '3. 주휴수당 산정 내역' });
       m.push({
-        t: 'table', head: ['주차', '기간', '약속시간', '개근', '다음 주 근무', '주휴수당(원)'], widths: [10, 30, 14, 12, 16, 18],
+        t: 'table', head: ['주차', '기간', '약속시간', '개근', '다음 주 근무/주휴일 재직', '주휴수당(원)'], widths: [9, 29, 12, 10, 22, 18],
         rows: calc.weekRows.map(function (w) {
-          return [w.label, w.range, w.hours + '시간', w.full ? 'O' : 'X', w.next ? 'O' : 'X', comma(w.pay)];
+          return [w.label, w.range, w.hours + '시간', w.full ? 'O' : 'X', (w.next ? 'O' : 'X') + ' / ' + (w.holiday ? 'O' : 'X'), comma(w.pay)];
         })
       });
     }
@@ -714,8 +748,8 @@
     var reservePct = Math.max(0, Number(s.reserveRate) || 0);
     var reserveN = cnt ? Math.max(0, Math.min(Math.ceil(cnt * reservePct / 100), cnt * 2)) : 0;
     var isFixed = s.contractType === '기간제';
-    var months = (isFixed && d.hireStart && s.end) ? (diffDays(d.hireStart, s.end) || 0) : null;
-    var under9 = isFixed && months != null && months < 270; // 약 9개월(9*30일)
+    var months = (isFixed && d.hireStart && s.end) ? calendarMonths(d.hireStart, s.end) : null;
+    var under9 = isFixed && months != null && months < 9; // 종료일 포함 달력상 9개월 미만
     var totalP = Math.max(1, parseInt(s.panelTotal, 10) || 3);
     var extP = Math.max(0, parseInt(s.panelExternal, 10) || 0);
     var retStart = d.finalPass ? addDays(d.finalPass, 14) : '';
@@ -726,7 +760,7 @@
       cnt: cnt, reservePct: reservePct, reserveN: reserveN, isFixed: isFixed, months: months, under9: under9,
       totalP: totalP, extP: extP, extPct: Math.round(extP / totalP * 1000) / 10,
       retStart: retStart, retEnd: retEnd, noticeDays: noticeDays,
-      contractDesc: isFixed ? ('기간제 근로계약 ' + fmtK(d.hireStart || s.start) + ' ~ ' + fmtK(s.end || '') + ' (약 ' + Math.round((months || 0) / 30) + '개월)') : '기간의 정함이 없는 근로계약(무기계약)',
+      contractDesc: isFixed ? ('기간제 근로계약 ' + fmtK(d.hireStart || s.start) + ' ~ ' + fmtK(s.end || '') + (months != null ? ' (' + months + '개월)' : '')) : '기간의 정함이 없는 근로계약(무기계약)',
       workPeriod: isFixed ? (fmtK(d.hireStart || s.start) + ' ~ ' + fmtK(s.end || '')) : '계약기간의 정함 없음(무기계약)',
       cite: safe(s.basis, '강원특별자치도교육청 교육공무직 공정채용 지침(2026. 12. 수정)')
     };
@@ -965,7 +999,7 @@
     var start = s.start || '', end = s.end || '';
     var days = (start && end) ? diffDays(start, end) : null;
     var contractDays = (isFixed && days != null) ? days + 1 : null;
-    var contractMonths = (isFixed && days != null) ? Math.round(days / 30.44 * 10) / 10 : null;
+    var contractMonths = (isFixed && start && end) ? Math.round(calendarMonthsExact(start, end) * 10) / 10 : null;
     var weeklyHours = scNum(sc.weeklyHours);
     var isUltra = nature === '초단시간' || (weeklyHours > 0 && weeklyHours < 15);
     var isPart = !isUltra && (nature === '단시간' || (weeklyHours > 0 && weeklyHours < 40));
@@ -1246,7 +1280,15 @@
     var start = n.start || '', end = n.end || '';
     var days = (start && end) ? diffDays(start, end) : null;
     var totalDays = days != null ? days + 1 : 0;
-    var months = totalDays > 0 ? Math.max(1, Math.round(totalDays / 30.44)) : 1;
+    var months = (start && end) ? Math.max(1, calendarMonths(start, end)) : 1;
+    /* 계약기간과 별도로 프로그램 운영기간(운영계획 일정)을 둔다 — 비우면 계약기간과 같음 */
+    var opStart = n.opStart || start, opEnd = n.opEnd || end;
+    var opDays = (opStart && opEnd) ? diffDays(opStart, opEnd) : null;
+    var opTotalDays = opDays != null ? opDays + 1 : 0;
+    var opMonths = (opStart && opEnd) ? calendarMonths(opStart, opEnd) : 0;
+    var dropPay = n.dropPay || 'prorate';
+    var dropPayLabels = NB.dropPayLabels || {};
+    var dropPayText = dropPay === 'note' ? (String(n.dropPayNote || '').trim() || '위탁자와 협의하여 정한다.') : (dropPayLabels[dropPay] || '');
     var sessions = Math.max(0, parseInt(n.sessions, 10) || 0);
     var hours = Math.max(0, Number(String(n.hours == null ? '' : n.hours).replace(/[,\s]/g, '')) || 0);
     var students = Math.max(0, parseInt(n.students, 10) || 0);
@@ -1267,14 +1309,17 @@
       breakdown = '월정액 ' + comma(rate) + '원 × 약 ' + months + '개월(계약기간 기준) = ' + comma(gross) + '원';
     }
     gross = Math.round(gross);
-    var incomeTax = trunc10(gross * (NB.incomeTaxRate || 0.03));
-    var localTax = trunc10(incomeTax * (NB.localTaxRate || 0.10));
+    /* 업체(기관) 위수탁은 개인강사 3.3% 원천징수·특수고용 고용·산재보험 공제 대상이 아니다(세금계산서 등 계약 대가 지급) */
+    var incomeTax = isPersonal ? trunc10(gross * (NB.incomeTaxRate || 0.03)) : 0;
+    var localTax = isPersonal ? trunc10(incomeTax * (NB.localTaxRate || 0.10)) : 0;
     var totalTax = incomeTax + localTax;
-    var net = gross - totalTax;
+    var net = isPersonal ? gross - totalTax : gross;
     return {
       kind: kind, isPersonal: isPersonal, org: org, headTitle: headTitle,
       name: name, program: safe(n.program, '○○ 프로그램'), grade: safe(n.grade, ''), place: safe(n.place, ''),
       daysText: safe(n.days, ''), timeText: safe(n.time, ''), start: start, end: end, totalDays: totalDays, months: months,
+      opStart: opStart, opEnd: opEnd, opTotalDays: opTotalDays, opMonths: opMonths,
+      dropPay: dropPay, dropPayText: dropPayText,
       sessions: sessions, hours: hours, perWeek: perWeek, minutes: minutes, students: students, rate: rate, payMode: payMode,
       payModeLabel: (NB.payModeLabels && NB.payModeLabels[payMode]) || payMode, gross: gross, breakdown: breakdown,
       incomeTax: incomeTax, localTax: localTax, totalTax: totalTax, net: net,
@@ -1287,6 +1332,79 @@
       material: Math.max(0, Number(String(n.material == null ? '' : n.material).replace(/[,\s원]/g, '')) || 0),
       email: safe(n.email, ''),
       rateCap: (NB.rateCap || 40000), maxStudents: (NB.maxStudents || 20), minOpen: (NB.minStudents || 8)
+    };
+  }
+
+  /* ---------- 탭3: 노무제공자(특수고용) 고용·산재보험 간이 계산 ----------
+     · 월보수액 = 과세 강사료(강사비 − 비과세) × (1 − 필요경비율) — 원값 계산 후 10원 미만 절사
+     · 고용보험(노무제공자): 월보수액 80만원 이상(또는 타교 합산 80만원 이상 예외) 적용,
+       기준보수 = min(max(월보수액, 1,330,000), 40,572,500) · 기관·개인 각 0.8%(총 1.6%)
+     · 산재보험(방과후학교 강사): 월보수액 × 0.33%(기관) / 0.33%(개인) = 총 0.66% — 연령·보수 하한 없음
+     · 원천징수: 소득세 3% + 지방소득세(소득세의 10%)
+     · 각 항목 10원 미만 절사 */
+  function laborInsCalc(inp) {
+    inp = inp || {};
+    var NB = (window.GWHiringData && window.GWHiringData.NEULBOM) || {};
+    var def = NB.laborIns || {};
+    function toNum(v, d) {
+      if (v == null || v === '') return d;
+      var x = Number(String(v).replace(/[,\s원%]/g, ''));
+      return isFinite(x) ? x : d;
+    }
+    function pick(v, d) { return v == null || v === '' ? d : v; }
+    function t10(x) { return Math.floor((Number(x) || 0) / 10 + 1e-9) * 10; }
+    var gross = Math.max(0, Math.round(toNum(inp.gross, 0)));
+    var nonTaxable = Math.max(0, Math.round(toNum(inp.nonTaxable, 0)));
+    if (nonTaxable > gross) nonTaxable = gross;
+    var taxable = gross - nonTaxable;
+    var expenseRate = toNum(pick(inp.expenseRate, def.expenseRate), 19.3);
+    var applyThreshold = toNum(pick(inp.applyThreshold, def.applyThreshold), 800000);
+    var baseMin = toNum(pick(inp.baseMin, def.baseMin), 1330000);
+    var baseMax = toNum(pick(inp.baseMax, def.baseMax), 40572500);
+    var empOrgRate = toNum(pick(inp.empOrgRate, def.empOrgRate), 0.8);
+    var empSelfRate = toNum(pick(inp.empSelfRate, def.empSelfRate), 0.8);
+    var sanOrgRate = toNum(pick(inp.sanOrgRate, def.sanOrgRate), 0.33);
+    var sanSelfRate = toNum(pick(inp.sanSelfRate, def.sanSelfRate), 0.33);
+    var incomeRate = toNum(pick(inp.incomeTaxRate, def.incomeTaxRate), 3);
+    var localRate = toNum(pick(inp.localTaxRate, def.localTaxRate), 10);
+    var empOn = inp.empOn !== false;
+    var sanOn = inp.sanOn !== false;
+    var multiSchool = !!inp.multiSchool;
+
+    var monthlyRaw = taxable * (1 - expenseRate / 100);
+    var monthlyPay = t10(monthlyRaw);
+
+    var empEligible = empOn && (monthlyPay >= applyThreshold || multiSchool);
+    var empBase = 0, empBaseAdjusted = '';
+    if (empEligible) {
+      if (monthlyPay < baseMin) { empBase = t10(baseMin); empBaseAdjusted = 'lower'; }
+      else if (monthlyPay > baseMax) { empBase = t10(baseMax); empBaseAdjusted = 'upper'; }
+      else { empBase = monthlyPay; empBaseAdjusted = 'same'; }
+    }
+    var empOrg = empEligible ? t10(empBase * empOrgRate / 100) : 0;
+    var empSelf = empEligible ? t10(empBase * empSelfRate / 100) : 0;
+    var sanOrg = sanOn ? t10(monthlyPay * sanOrgRate / 100) : 0;
+    var sanSelf = sanOn ? t10(monthlyPay * sanSelfRate / 100) : 0;
+    var orgTotal = empOrg + sanOrg;
+    var incomeTax = t10(taxable * incomeRate / 100);
+    var localTax = t10(incomeTax * localRate / 100);
+    var selfTotal = incomeTax + localTax + empSelf + sanSelf;
+    var net = gross - selfTotal;
+    var schoolTotal = gross + orgTotal;
+
+    return {
+      gross: gross, nonTaxable: nonTaxable, taxable: taxable,
+      expenseRate: expenseRate, expenseAmount: t10(taxable * expenseRate / 100),
+      monthlyRaw: monthlyRaw, monthlyPay: monthlyPay,
+      applyThreshold: applyThreshold, baseMin: baseMin, baseMax: baseMax,
+      empOn: empOn, sanOn: sanOn, multiSchool: multiSchool,
+      empEligible: empEligible, empBase: empBase, empBaseAdjusted: empBaseAdjusted,
+      empOrgRate: empOrgRate, empSelfRate: empSelfRate,
+      sanOrgRate: sanOrgRate, sanSelfRate: sanSelfRate,
+      empOrg: empOrg, empSelf: empSelf, sanOrg: sanOrg, sanSelf: sanSelf,
+      orgTotal: orgTotal, incomeRate: incomeRate, localRate: localRate,
+      incomeTax: incomeTax, localTax: localTax, selfTotal: selfTotal,
+      net: net, schoolTotal: schoolTotal
     };
   }
 
@@ -1303,20 +1421,21 @@
         t: 'table', widths: [20, 30, 20, 30], rowLabel: true, rows: [
           ['프로그램명', c.program, '대상 학년', c.grade || ' '],
           ['운영 장소', c.place || ' ', '요일·시간', ((c.daysText || ' ') + ' ' + (c.timeText || '')).trim()],
-          ['운영 기간', (c.start && c.end ? fmtK(c.start) + ' ~ ' + fmtK(c.end) : ' ') + (c.totalDays ? ' (' + c.totalDays + '일)' : ''), '시수', (c.perWeek ? '주 ' + c.perWeek + '시간 · ' : '') + '총 ' + c.sessions + '차시'],
-          ['강사료 단가', c.payModeLabel + ' ' + comma(c.rate) + '원', '예상 총액', comma(c.gross) + '원'],
-          ['강사료 지급계좌', ((c.bank || c.account) ? (c.bank + ' ' + c.account).trim() : '서명 시 기재'), '예금주', c.tName],
+          ['계약기간', (c.start && c.end ? fmtK(c.start) + ' ~ ' + fmtK(c.end) : ' ') + (c.totalDays ? ' (' + c.totalDays + '일)' : ''), '프로그램 운영기간', (c.opStart && c.opEnd ? fmtK(c.opStart) + ' ~ ' + fmtK(c.opEnd) : ' ') + (c.opTotalDays ? ' (' + c.opTotalDays + '일)' : '')],
+          ['시수', (c.perWeek ? '주 ' + c.perWeek + '시간 · ' : '') + '총 ' + c.sessions + '차시', '강사료 단가', c.payModeLabel + ' ' + comma(c.rate) + '원'],
+          ['예상 총액', comma(c.gross) + '원', '강사료 지급계좌', ((c.bank || c.account) ? (c.bank + ' ' + c.account).trim() : '서명 시 기재') + ' (예금주 ' + c.tName + ')'],
           ['계약일', fmtK(c.signDate) || ' ', '계약 구분', '개인위탁(사업소득 3.3%)']
         ]
       });
       m.push({ t: 'p', text: '제1조(목적) 본 계약의 목적은 수요자가 원하는 질 높은 늘봄학교 프로그램 운영을 위해 “수탁자”의 양질의 인적·물적 자원을 “위탁자”에게 공급함으로서 상호간의 공동이익을 도모하는 데 있다.' });
-      m.push({ t: 'p', text: '제2조(계약기간) 본 계약기간은 ' + (c.start ? fmtK(c.start) : '○○○○. ○. ○.') + '부터 ' + (c.end ? fmtK(c.end) : '○○○○. ○. ○.') + '까지로 하며, 계약기간의 변동사항은 별도 협의하여 체결한다.' });
+      m.push({ t: 'p', text: '제2조(계약기간) 본 계약기간은 ' + (c.start ? fmtK(c.start) : '○○○○. ○. ○.') + '부터 ' + (c.end ? fmtK(c.end) : '○○○○. ○. ○.') + '까지로 하며, 프로그램 운영기간은 ' + (c.opStart ? fmtK(c.opStart) : '○○○○. ○. ○.') + '부터 ' + (c.opEnd ? fmtK(c.opEnd) : '○○○○. ○. ○.') + '까지로 한다. 계약기간의 변동사항은 별도 협의하여 체결한다.' });
       m.push({ t: 'p', text: '제3조(수탁사항) “수탁자”는 본 계약이 정하는 바에 따라 ' + c.org + '의 늘봄학교 “' + c.program + ' 프로그램 운영” 업무를 처리한다.' });
       m.push({ t: 'p', text: '제4조(교육시간 및 장소) ① 프로그램 운영 시수는 매주 ' + (c.perWeek ? comma(c.perWeek) : ' ') + '시간을 총 ' + c.sessions + '차시(회)에 걸쳐 운영하되, 1차시는 ' + (c.minutes ? c.minutes + '분' : '○○분') + '을 원칙으로 한다.' });
       m.push({ t: 'p', text: '② “수탁자”는 “위탁자”가 지정한 장소(' + (c.place || '○○') + ')에서 각 반별로 프로그램을 운영한다.' });
-      m.push({ t: 'p', text: '③ 프로그램 운영 기간은 ' + (c.start ? fmtK(c.start) : '○○○○. ○. ○.') + '부터 ' + (c.end ? fmtK(c.end) : '○○○○. ○. ○.') + '까지로 ' + c.sessions + '차시로 하며, 프로그램 운영일이 학교의 행사(현장학습, 수련활동, 축제, 시험 등)나 공휴일(임시공휴일 포함), 휴업일, 방학 등으로 실시하지 못하는 경우 시수에서 제외한다.' });
+      m.push({ t: 'p', text: '③ 프로그램 운영기간은 ' + (c.opStart ? fmtK(c.opStart) : '○○○○. ○. ○.') + '부터 ' + (c.opEnd ? fmtK(c.opEnd) : '○○○○. ○. ○.') + '까지로 ' + c.sessions + '차시로 하며, 프로그램 운영일이 학교의 행사(현장학습, 수련활동, 축제, 시험 등)나 공휴일(임시공휴일 포함), 휴업일, 방학 등으로 실시하지 못하는 경우 시수에서 제외한다.' });
       m.push({ t: 'p', text: '④ 요일(' + (c.daysText || '○○') + ')과 시간(' + (c.timeText || '○○:○○~○○:○○') + ')은 “위탁자”와 “수탁자”의 사정이 있을 경우 협의하여 변경할 수 있다.' });
       m.push({ t: 'p', text: '⑤ 프로그램의 개설 및 폐강은 프로그램 수강 희망인원에 따라 결정되며, 수강인원이 ' + c.minStudents + '명에 미달될 시에는 “위탁자”와 “수탁자”가 협의하여 결정한다.' });
+      m.push({ t: 'p', text: '⑥ 수강생이 중도 포기하는 경우 강사료 지급: ' + c.dropPayText });
       m.push({ t: 'p', text: '제5조(수탁자 준수사항) ① “수탁자”는 수강생의 출석 확인 및 프로그램 운영 계획안을 작성하여 “위탁자”가 지정하는 자에게 제출한다.' });
       m.push({ t: 'p', text: '② “수탁자”는 프로그램 운영 시간에 수강생을 체벌하거나 인격을 모독하는 행위를 하지 않는다.' });
       m.push({ t: 'p', text: '③ “수탁자”는 프로그램 운영 시간 내의 안전사고에 대해 책임을 지며, 프로그램 운영 종료 후에는 수강생의 귀가 지도에 만전을 기한다.' });
@@ -1362,7 +1481,7 @@
           ['계약금액', '금 ' + comma(c.gross) + ' 원정(￦' + comma(c.gross) + ')'],
           ['계약기간', (c.start ? fmtK(c.start) : '.  .  .') + ' ~ ' + (c.end ? fmtK(c.end) : '.  .  .')],
           ['위치', c.orgAddr || c.org],
-          ['그 밖의 사항', c.special || ' ']
+          ['그 밖의 사항', ((c.special ? c.special + ' / ' : '') + '프로그램 운영기간: ' + (c.opStart ? fmtK(c.opStart) : '.  .  .') + ' ~ ' + (c.opEnd ? fmtK(c.opEnd) : '.  .  .'))]
         ]
       });
       m.push({ t: 'p', text: c.org + ' ' + c.headTitle + '과 계약상대자는 상호 대등한 입장에서 붙임의 계약문서에 의하여 위 용역에 대한 도급계약을 체결하고 신의에 따라 성실히 계약상의 의무를 이행할 것을 확약하며, 이 계약의 증거로서 계약서를 작성하여 당사자가 기명날인한 후 각각 1통씩 보관한다.' });
@@ -1372,6 +1491,7 @@
       m.push({ t: 'p', text: '② 용역 대가: ' + comma(c.gross) + '원(부가가치세 별도). 용역 완료 후 검사(14일 이내)와 청구에 따라 5일 이내 지급.' });
       m.push({ t: 'p', text: '③ 계약 해지: 제출 서류의 허위 사실, 성범죄 경력·아동학대관련범죄 전력 등으로 학생 지도에 부적절한 사유 발생 시 즉시 해지할 수 있고, 그 밖의 사유는 30일 전 해지사유서 통지에 따른다.' });
       m.push({ t: 'p', text: '④ “수탁자”는 청렴한 늘봄학교 운영과 교육의 중립성 준수를 준수하고, 수탁 용역 종사자에 대한 성범죄·아동학대 전력 조회 등 채용 관련 확인에 협조한다.' });
+      m.push({ t: 'p', text: '⑤ 수강생 중도 포기 시 대금 지급: ' + c.dropPayText });
       m.push({ t: 'spacer' });
       m.push({ t: 'center', text: fmtK(c.signDate) || '년      월      일' });
       m.push({
@@ -1474,7 +1594,7 @@
   function buildNeulbomPay(n, c) {
     c = c || neulbomCalc(n);
     var m = [];
-    m.push({ t: 'sub', text: c.org + ' · ' + c.program + ' · ' + (c.start ? fmtK(c.start) : '') + ' ~ ' + (c.end ? fmtK(c.end) : '') });
+    m.push({ t: 'sub', text: c.org + ' · ' + c.program + ' · 계약 ' + (c.start ? fmtK(c.start) : '') + ' ~ ' + (c.end ? fmtK(c.end) : '') + ' · 운영 ' + (c.opStart ? fmtK(c.opStart) : '') + ' ~ ' + (c.opEnd ? fmtK(c.opEnd) : '') });
     m.push({ t: 'title', text: '강사료 산출·지급 내역서' });
     m.push({
       t: 'table', widths: [24, 76], rowLabel: true, rows: [
@@ -1482,7 +1602,8 @@
         ['프로그램명', c.program],
         [c.isPersonal ? '강사 성명' : '업체명(대표자)', c.isPersonal ? c.tName : (c.cName + (c.cCeo ? ' (대표자 ' + c.cCeo + ')' : ''))],
         ['지도 요일·시간', ((c.daysText || ' ') + ' ' + (c.timeText || '')).trim()],
-        ['계약기간', (c.start ? fmtK(c.start) : '') + ' ~ ' + (c.end ? fmtK(c.end) : '') + (c.totalDays ? ' (' + c.totalDays + '일, 약 ' + c.months + '개월)' : '')],
+        ['계약기간', (c.start ? fmtK(c.start) : '') + ' ~ ' + (c.end ? fmtK(c.end) : '') + (c.totalDays ? ' (' + c.totalDays + '일, ' + c.months + '개월)' : '')],
+        ['프로그램 운영기간', (c.opStart ? fmtK(c.opStart) : '') + ' ~ ' + (c.opEnd ? fmtK(c.opEnd) : '') + (c.opTotalDays ? ' (' + c.opTotalDays + '일)' : '')],
         ['총 회차 / 총 시수', c.sessions + '회 / ' + comma(c.hours) + '시간' + (c.minutes ? ' (1차시 ' + c.minutes + '분)' : '')]
       ]
     });
@@ -1494,21 +1615,36 @@
         ['합계', '', comma(c.gross)]
       ], rowClasses: ['', '', 'sum-row']
     });
-    m.push({ t: 'h2', text: '2. 원천징수 (사업소득 3.3%)' });
-    m.push({
-      t: 'table', head: ['항목', '산출 내역', '금액(원)'], widths: [30, 46, 24], rows: [
-        ['소득세 (3%)', '예상 총 강사료 × 3% (10원 미만 절사)', comma(c.incomeTax)],
-        ['지방소득세 (소득세의 10%)', '소득세 × 10% (10원 미만 절사)', comma(c.localTax)],
-        ['원천징수 합계 (3.3%)', '소득세 + 지방소득세', comma(c.totalTax)],
-        ['실지급액', '예상 총 강사료 − 원천징수 합계', comma(c.net)]
-      ], rowClasses: ['', '', 'sum-row', 'sum-row']
-    });
-    m.push({ t: 'small', text: c.isPersonal ? '사업소득 3.3%(소득세 3% + 지방소득세 0.3%) 기준 참고 계산이며, 실제 원천징수는 지급 시점의 세법·과세관청 기준에 따릅니다. 10원 미만은 절사했습니다.' : '업체(기관) 위탁은 일반적으로 부가가치세 과세(세금계산서 발행) 대상으로 3.3% 사업소득 원천징수 대상이 아닙니다. 위 원천징수 계산은 참고용입니다.' });
+    if (c.isPersonal) {
+      m.push({ t: 'h2', text: '2. 원천징수 (사업소득 3.3%) — 월별 지급 기준' });
+      m.push({
+        t: 'table', head: ['항목', '산출 내역', '금액(원)'], widths: [30, 46, 24], rows: [
+          ['소득세 (3%)', '과세 강사료 × 3% (10원 미만 절사)', comma(c.incomeTax)],
+          ['지방소득세 (소득세의 10%)', '소득세 × 10% (10원 미만 절사)', comma(c.localTax)],
+          ['원천징수 합계 (3.3%)', '소득세 + 지방소득세', comma(c.totalTax)],
+          ['실지급액', '예상 총 강사료 − 원천징수 합계', comma(c.net)]
+        ], rowClasses: ['', '', 'sum-row', 'sum-row']
+      });
+      m.push({ t: 'small', text: '사업소득 3.3%(소득세 3% + 지방소득세 0.3%) 기준 참고 계산이며, 실제 원천징수는 지급 시점의 세법·과세관청 기준에 따릅니다. 10원 미만은 절사했습니다. 노무제공자(특수고용) 고용보험·산재보험은 월별 지급액(월보수액 = 과세 강사료 × 80.7%) 기준으로 별도 신고·납부합니다.' });
+      m.push({ t: 'p', text: '○ 수강생 중도 포기 시 강사료 지급: ' + c.dropPayText });
+    } else {
+      m.push({ t: 'h2', text: '2. 대금 지급 (부가가치세 별도 · 세금계산서)' });
+      m.push({
+        t: 'table', head: ['항목', '산출 내역', '금액(원)'], widths: [30, 46, 24], rows: [
+          ['계약금액(공급가액)', '예상 총 강사료', comma(c.gross)],
+          ['부가가치세', '별도(세금계산서 발행)', '-'],
+          ['원천징수·특수고용 보험', '개인강사 3.3% 원천징수 및 노무제공자 고용·산재보험 공제 대상 아님', '0'],
+          ['지급액', '계약 대가 지급(세금계산서 등)', comma(c.net)]
+        ], rowClasses: ['', '', '', 'sum-row']
+      });
+      m.push({ t: 'small', text: '업체(기관) 위수탁은 일반적으로 부가가치세 과세(세금계산서 발행) 대상이며, 개인강사 사업소득 3.3% 원천징수 및 노무제공자(특수고용) 고용·산재보험 공제 대상이 아닙니다. 강사료·보험료 계산은 월별 지급 기준입니다.' });
+      m.push({ t: 'p', text: '○ 수강생 중도 포기 시 대금 지급: ' + c.dropPayText });
+    }
     m.push({ t: 'h2', text: '3. 지급 방법' });
-    m.push({ t: 'p', text: '○ 프로그램 운영을 종료(보강이 필요한 경우 보강 완료 후)한 후 19일 이내[용역완료검사(14일 이내)와 대금지급 기간(5일 이내)]에 원천징수 금액을 제외한 금액을 월별 또는 기별로 지급한다(개인위탁 계약서 제6조).' });
+    m.push({ t: 'p', text: '○ 프로그램 운영을 종료(보강이 필요한 경우 보강 완료 후)한 후 19일 이내[용역완료검사(14일 이내)와 대금지급 기간(5일 이내)]에 ' + (c.isPersonal ? '원천징수 금액을 제외한 금액을' : '세금계산서 등에 따라 대금을') + ' 월별 또는 기별로 지급한다(개인위탁 계약서 제6조).' });
     m.push({ t: 'p', text: '○ 지급계좌: ' + ((c.bank || c.account) ? (c.bank + ' ' + c.account).trim() : '서명 시 기재') + ' (예금주: ' + (c.isPersonal ? c.tName : c.cName) + ')' });
     m.push({ t: 'p', text: '○ 계약을 해지할 경우 일할 계산한 뒤 강사료를 지급한다.' });
-    m.push({ t: 'p', text: '○ 수용비: 수강 학생 1인당 ' + comma(c.feePerStudent) + '원(강사료의 5% 이내) — 수강료(강사료·도서구입비·재료구입비·수용비)에 포함되어 학생이 부담하며, 강사료는 월 단위로 프로그램 종료 후 검사 완료·청구 시 지급한다. 시간당 강사료 최대 40,000원.' });
+    m.push({ t: 'p', text: '○ 수용비: 수강 학생 1인당 ' + comma(c.feePerStudent) + '원(강사료의 5% 이내) — 수강료(강사료·도서구입비·재료구입비·수용비)에 포함되어 학생이 부담하며, 강사료는 월 단위로 프로그램 종료 후 검사 완료·청구 시 지급한다. 시간당 강사료 최대 40,000원(만천초 기준 — 학교별 상이 가능).' });
     m.push({ t: 'h2', text: '4. 확인' });
     m.push({
       t: 'table', widths: [24, 76], rowLabel: true, rows: [
@@ -1535,32 +1671,49 @@
     return cnt || 5;
   }
 
+  /* 적정임금(최저임금 해당) 산입 임금 — 기본급·근속수당·정액급식비·직무관련수당 등은 산입,
+     가족수당·정기상여금·명절휴가비·맞춤형복지비 등은 제외한다. */
+  function isAdequatePayIncluded(name) {
+    var n = String(name || '').replace(/\s+/g, '');
+    if (!n) return false;
+    if (/(가족수당|정기상여금|상여금|명절휴가비|휴가비|맞춤형복지비|맞춤형|복지비|복리후생)/.test(n)) return false;
+    return true;
+  }
+
   function fairStaffCalc(s, sc) {
     var FAIR = (window.GWHiringData && window.GWHiringData.FAIR) || {};
     var c = staffContractInfo(s, sc);
+    var incAllow = c.allow.filter(function (a) { return isAdequatePayIncluded(a.name); });
+    var excAllow = c.allow.filter(function (a) { return !isAdequatePayIncluded(a.name); });
+    var incAllowTotal = incAllow.reduce(function (t, a) { return t + a.amount; }, 0);
+    var excAllowTotal = excAllow.reduce(function (t, a) { return t + a.amount; }, 0);
+    var adequatePayTotal = c.basePay + incAllowTotal;
     var res = {
       kind: c.kind, isFixedTerm: c.kind !== '무기계약', isSub: c.isSub, isUltra: c.isUltra,
       weeklyHours: c.weeklyHours, job: c.job, jobGroup: c.jobGroup,
       allowanceEligible: false, allowanceBracket: '', allowanceAmount: 0, allowanceCalc: '', allowanceReason: '',
-      adequateApplicable: c.kind !== '무기계약', monthlyHours: 0, adequateMonthly: 0, payTotal: c.payTotal,
+      adequateApplicable: c.kind !== '무기계약', monthlyHours: 0, adequateMonthly: 0,
+      payTotal: adequatePayTotal, payAllTotal: c.payTotal, includedAllow: incAllow, includedAllowTotal: incAllowTotal,
+      excludedAllow: excAllow, excludedAllowTotal: excAllowTotal,
       adequateGap: 0, jobRate: (FAIR.jobRates && FAIR.jobRates[s.job]) || null,
       ultraWeekly: 0, ultraDailyAvg: 0, workDays: workDayCount(c.workDays),
       fair: FAIR, c: c
     };
     var start = c.start, end = c.end;
     var hasPeriod = !!(start && end && diffDays(start, end) >= 0);
+    var months = hasPeriod ? calendarMonths(start, end) : null;
+    res.months = months;
     var wh = Number(c.weeklyHours) || 0;
     if (c.kind !== '기간제') {
       res.allowanceReason = c.kind === '무기계약' ? '무기계약직은 공정수당 지급 대상이 아닙니다(퇴직급여·무기계약 적용).' : '각종 대체인력(월급제·일급제)은 공정수당 지급 대상에서 제외됩니다.';
     } else if (!hasPeriod) {
       res.allowanceReason = '근로계약 기간(시작일·종료일)을 입력하면 공정수당 예상액을 계산합니다.';
     } else {
-      var oneYear = addMonths(start, 12);
-      if (end >= oneYear) {
+      if (months >= 12) {
         res.allowanceReason = '근로계약이 1년 이상이므로 공정수당 지급 대상이 아닙니다(퇴직금 지급 대상).';
       } else {
         res.allowanceEligible = true;
-        var under1m = end < addMonths(start, 1);
+        var under1m = months < 1;
         var table = FAIR.allowanceTable || [];
         if (under1m) {
           var d = parseISO(end);
@@ -1573,7 +1726,7 @@
         } else {
           var b = null;
           for (var i = 0; i < table.length; i++) {
-            if (end < addMonths(start, table[i].max)) { b = table[i]; break; }
+            if (months < table[i].max) { b = table[i]; break; }
           }
           if (!b) b = table[table.length - 1];
           var base = b.amount;
@@ -1589,7 +1742,7 @@
       var mh = Math.floor(wh * 209 / 40);
       res.monthlyHours = mh;
       res.adequateMonthly = trunc10((FAIR.adequateHourly2027 || 12626) * mh);
-      res.adequateGap = Math.max(0, res.adequateMonthly - c.payTotal);
+      res.adequateGap = Math.max(0, res.adequateMonthly - adequatePayTotal);
     }
     if (c.isUltra && wh > 0) {
       res.ultraDailyAvg = Math.round((wh / res.workDays) * 10) / 10;
@@ -1611,7 +1764,7 @@
         ['근로자', c.workerName + (c.workerBirth && c.workerBirth !== '서명 시 기재' ? ' (' + c.workerBirth + ')' : '')],
         ['근로기간', c.isFixed ? ((c.start ? fmtK(c.start) : '-') + ' ~ ' + (c.end ? fmtK(c.end) : '-') + (c.contractDays != null ? ' (' + c.contractDays + '일)' : '')) : '기간의 정함 없음(무기계약)'],
         ['1주 소정근로시간 / 근무형태', comma(c.weeklyHours) + '시간 · ' + c.natureLabel],
-        ['월 임금(기본급+수당)', comma(c.payTotal) + '원 (기본급 ' + comma(c.basePay) + '원 + 수당 ' + comma(c.allowTotal) + '원)']
+        ['월 임금(적정임금 산입 기준)', comma(f.payTotal) + '원 (기본급 ' + comma(c.basePay) + '원 + 산입 수당 ' + comma(f.includedAllowTotal) + '원)' + (f.excludedAllowTotal ? ' · 제외(미산입) ' + comma(f.excludedAllowTotal) + '원' : '')]
       ]
     });
 
@@ -1633,8 +1786,9 @@
     if (f.adequateApplicable) {
       m.push({ t: 'p', text: '○ 기준: 2027년 최저임금 ' + comma(FAIR.minWage2027 || 10700) + '원의 118% = 시급 ' + comma(FAIR.adequateHourly2027 || 12626) + '원, 전일제(월 209시간) ' + comma(FAIR.adequateMonthly2027 || 2638830) + '원. 2027. 1. 1.부터 적용(학교·기관 동일).' });
       m.push({ t: 'p', text: '○ 월 임금 산정시간: ' + comma(f.weeklyHours) + '시간 × 209 ÷ 40 = ' + comma(f.monthlyHours) + '시간 → 적정임금 월액 ' + comma(f.adequateMonthly) + '원' });
-      m.push({ t: 'p', text: '○ 현재 월 임금(기본급+수당): ' + comma(f.payTotal) + '원 → 예상 보전액: ' + comma(f.adequateGap) + '원' + (f.adequateGap > 0 ? ' (월 지급 시 임금 지급일에 함께 지급)' : ' (적정임금 이상으로 보전액 없음)') });
-      m.push({ t: 'p', text: '○ 최저임금 해당 항목: 기본급, 근속수당, 정액급식비, 직무관련수당(가족수당·정기상여금·명절휴가비·맞춤형복지비는 미해당). 보전액은 통상임금에 해당합니다.' });
+      m.push({ t: 'p', text: '○ 현재 월 임금(적정임금 산입 항목): ' + comma(f.payTotal) + '원 → 예상 보전액: ' + comma(f.adequateGap) + '원' + (f.adequateGap > 0 ? ' (월 지급 시 임금 지급일에 함께 지급)' : ' (적정임금 이상으로 보전액 없음)') });
+      m.push({ t: 'p', text: '○ 최저임금 해당 항목: 기본급, 근속수당, 정액급식비, 직무관련수당 등 산입 항목만 합산합니다(가족수당·정기상여금·명절휴가비·맞춤형복지비는 미해당 — 계산에서 제외). 보전액은 통상임금에 해당합니다.' });
+      if (f.excludedAllowTotal) m.push({ t: 'p', text: '○ 계산에서 제외한 수당: ' + f.excludedAllow.map(function (a) { return a.name + ' ' + comma(a.amount) + '원'; }).join(', ') + ' (합계 ' + comma(f.excludedAllowTotal) + '원)' });
       if (f.jobRate) m.push({ t: 'p', text: '○ 「' + c.job + '」 직종별 보전액(2026년 보수 기준, 근속수당 미적용 시, 전일제): ' + (f.jobRate.gap ? comma(f.jobRate.gap) + '원' : '없음') + ' (' + f.jobRate.type + ', 최저임금 해당 항목 총액 ' + comma(f.jobRate.base) + '원 / 적정임금 ' + comma(f.jobRate.adequate) + '원)' });
     } else {
       m.push({ t: 'p', text: '○ 무기계약직은 적정임금 적용 대상이 아닙니다(공공부문 직접고용 기간제 노동자 대상).' });
@@ -1712,7 +1866,7 @@
       t: 'table', widths: [24, 76], rowLabel: true, rows: [
         ['채용 분야', '2027학년도 돌봄·방과후 프로그램 ' + (n.programs && n.programs.length ? n.programs.length : (NB.programCount || 25)) + '개 분야(강좌별 1명) — ' + ((NB.programs || []).join(', ') || '공고문 참조')],
         ['채용 인원', (NB.programCount || 25) + '명'],
-        ['채용 기간', '2027. 3. 3.(수) ~ 2028. 2. 15.(화) (' + (c.program || '프로그램') + ' : ' + (c.start ? fmtK(c.start) : '') + ' ~ ' + (c.end ? fmtK(c.end) : '') + ')'],
+        ['채용 기간', '계약기간 ' + (c.start ? fmtK(c.start) : '2027. 3. 3.') + ' ~ ' + (c.end ? fmtK(c.end) : '2028. 2. 15.') + ' / 프로그램 운영기간 ' + (c.opStart ? fmtK(c.opStart) : '2027. 3. 3.') + ' ~ ' + (c.opEnd ? fmtK(c.opEnd) : '2028. 2. 15.') + ' (' + (c.program || '프로그램') + ')'],
         ['지원 자격', (NB.qualifications || []).join('\n')],
         ['담당 업무', (NB.duties || []).join(' / ')],
         ['프로그램 운영비·재료비', '계약기간 동안 강사비는 시간당 ' + comma(c.rate || (NB.rateCap || 40000)) + '원(최대 40,000원) / 재료비 별도. 프로그램 운영 수업 시간: 90분 수업(쉬는 시간 10분 포함), 학기 중 1차시(40분) 총 80분 수업 원칙.']
@@ -1737,8 +1891,8 @@
     m.push({ t: 'p', text: '마. 반드시 공모 절차를 거치되, 응모자가 없는 경우 재공모(공고기간 3일) 절차를 진행하며 1인 응모 시에는 재공모 절차 없이 서류·면접 심사를 진행할 수 있습니다. 응시인원이 모집 인원과 같거나 미달하더라도 적격자가 없는 경우 선발하지 않을 수 있습니다.' });
     m.push({ t: 'h2', text: '5. 계약 및 근무' });
     m.push({ t: 'p', text: '○ 계약: ' + c.org + '(학교장)과 위탁계약서 작성(계약기간 1년 이내, 강사 만족도 85% 이상 시 1회(2년 미만)에 한하여 연장 계약 가능). 채용 계약은 학교장과 강사 개인 간의 계약을 원칙으로 하며 근무시간은 1인 주당 15시간 미만(15시간 이상은 퇴직급여 대상)입니다.' });
-    m.push({ t: 'p', text: '○ 근무: ' + c.org + ' · 근무 시작일: ' + (c.start ? fmtK(c.start) : '2027. 3. 3.') });
-    m.push({ t: 'p', text: '○ 계약 시 구비서류: 위·수탁 계약서 2부, 채용신체검사서(흉부 X-ray 포함), 통장 사본, 신분증 사본, 청렴 서약서, 잠복결핵감염검진확인서, 교육의 중립성 준수 서약서.' });
+    m.push({ t: 'p', text: '○ 근무: ' + c.org + ' · 계약기간 ' + (c.start ? fmtK(c.start) : '2027. 3. 3.') + ' ~ ' + (c.end ? fmtK(c.end) : '2028. 2. 15.') + ' · 프로그램 운영기간 ' + (c.opStart ? fmtK(c.opStart) : '2027. 3. 3.') + ' ~ ' + (c.opEnd ? fmtK(c.opEnd) : '2028. 2. 15.') });
+    m.push({ t: 'p', text: '○ 계약 시 구비서류: 위·수탁 계약서 2부, 채용신체검사서(흉부 X-ray 포함), 통장 사본, 신분증 사본, 청렴 서약서, 잠복결핵감염검진확인서(신규 강사는 1개월 이내, 기존 검진확인서 제출 가능), 교육의 중립성 준수 서약서. 재계약 시에도 성범죄·아동학대관련범죄 전력 조회를 매번 실시합니다.' });
     m.push({ t: 'h2', text: '6. 기타사항' });
     m.push({ t: 'p', text: '○ 탈락한 응시자의 응시원서는 최종합격자 발표 후 14일 내 반환을 원하는 경우 반환받을 수 있으며, 그 이후에는 「개인정보 보호법」에 따라 파기합니다.' });
     m.push({ t: 'p', text: '○ 제출된 서류 및 기재 사항이 허위로 드러날 경우 선정 및 계약을 무효로 합니다.' });
@@ -2077,7 +2231,7 @@
       sum.gross, sum.incomeTax, sum.localTax, sum.totalTax, sum.net, '', sum.material, '']);
     aoa.push([]);
     aoa.push(['※ 원천징수 3.3% = 소득세 3% + 지방소득세(소득세의 10%), 각 10원 미만 절사 — 개인 위탁강사(사업소득) 기준입니다.']);
-    aoa.push(['※ 업체(기관) 위수탁은 부가가치세 별도(세금계산서 발행) 대상으로 3.3% 계산은 참고용입니다.']);
+    aoa.push(['※ 업체(기관) 위수탁은 부가가치세 별도(세금계산서 발행) 대상으로, 개인강사 3.3% 원천징수 및 특수고용 고용·산재보험 공제 대상이 아닙니다(원천징수 0).']);
     aoa.push(['※ 주민등록번호는 수집하지 않으며 서명 시 자필로 기재합니다. 이 파일은 브라우저에서 생성된 참고용 초안입니다.']);
     var cols = [6, 8, 16, 12, 16, 12, 12, 10, 12, 14, 13, 9, 14, 13, 14, 14, 14, 10, 14, 24];
     return buildXlsxSheetsU8([{ name: '일괄요약', aoa: aoa, cols: cols }]);
@@ -2169,15 +2323,18 @@
     var hasPeriod = !!(start && end && diffDays(start, end) >= 0);
     var totalDays = hasPeriod ? diffDays(start, end) + 1 : 0;
     var isCook = s.jobSeries === '조리', isDriver = s.jobSeries === '운전';
-    var monthsRaw = hasPeriod ? totalDays / 30.4375 : 0;
-    var months = Math.round(monthsRaw * 10) / 10;
+    /* 종료일 포함 달력상 개월 — 2027-01-01~06-30 → 정확히 6개월(6~9개월 구간) */
+    var cp = hasPeriod ? calendarPeriod(start, end) : null;
+    var months = cp ? cp.months : 0;
+    var monthsRem = cp ? cp.remainderDays : 0;
+    var monthsRaw = hasPeriod ? calendarMonthsExact(start, end) : 0;
     var bucket = -1;
     if (hasPeriod) {
-      if (end < addMonths(start, 1)) bucket = 0;
-      else if (end < addMonths(start, 3)) bucket = 1;
-      else if (end < addMonths(start, 6)) bucket = 2;
-      else if (end < addMonths(start, 9)) bucket = 3;
-      else if (end < addMonths(start, 12)) bucket = 4;
+      if (months < 1) bucket = 0;
+      else if (months < 3) bucket = 1;
+      else if (months < 6) bucket = 2;
+      else if (months < 9) bucket = 3;
+      else if (months < 12) bucket = 4;
       else bucket = 5;
     }
     var flags = subWorkDayFlags(s.workDays);
@@ -2189,10 +2346,10 @@
 
     var res = {
       sub: SUB, start: start, end: end, hasPeriod: hasPeriod, totalDays: totalDays,
-      months: months, monthsRaw: monthsRaw, bucket: bucket, isCook: isCook, isDriver: isDriver,
+      months: months, monthsRemainder: monthsRem, monthsRaw: monthsRaw, bucket: bucket, isCook: isCook, isDriver: isDriver,
       seriesShort: subSeriesShort(s), seriesLabel: subSeriesLabel(s),
       flags: flags, workDaysPerWeek: workDaysPerWeek, dailyHours: dailyHours, weeklyHours: weeklyHours,
-      openRecruitRequired: hasPeriod ? (end >= addMonths(start, 3)) : null
+      openRecruitRequired: hasPeriod ? (months >= 3) : null
     };
 
     /* 지원 대상 */
@@ -2285,26 +2442,32 @@
         if ('2027-02-06' >= start && '2027-02-06' <= end) autoHoliday++;
         if ('2027-09-15' >= start && '2027-09-15' <= end) autoHoliday++;
       } else {
-        autoHoliday = monthsRaw >= 12 ? 2 : (monthsRaw >= 6 ? 1 : 0);
+        autoHoliday = months >= 12 ? 2 : (months >= 6 ? 1 : 0);
       }
     }
     var holidayCount = (s.holidayCount === '0' || s.holidayCount === '1' || s.holidayCount === '2') ? Number(s.holidayCount) : autoHoliday;
     var holidayBonus = holidayCount * P.holidayOnce;
     var ordinaryMonthly = base + servicePay + meal;
-    var hourlyOrdinary = ordinaryMonthly > 0 ? Math.floor(ordinaryMonthly / R.monthlyHours) : 0;
+    /* 적정임금 보전액은 통상임금에 포함 — 시간외근무 수당은 ‘적정임금 반영 시급’과 ‘실제 통상시급’ 중 큰 값으로 계산 */
+    var monthlyHoursForWorking = weeklyHours > 0 ? Math.max(1, Math.floor(weeklyHours * R.monthlyHours / 40)) : R.monthlyHours;
+    var hourlyOrdinary = ordinaryMonthly > 0 ? Math.floor(ordinaryMonthly / monthlyHoursForWorking) : 0;
+    var ordinaryWithGap = ordinaryMonthly + adequateGap;
+    var hourlyOrdinaryAdj = ordinaryWithGap > 0 ? Math.floor(ordinaryWithGap / monthlyHoursForWorking) : 0;
+    var hourlyForOt = Math.max(hourlyOrdinaryAdj, P.adequateHourly2027 || 12626);
     var otH = subNum(s.otHours), nightH = subNum(s.nightHours);
     var holH = Math.min(8, subNum(s.holHours)), holOtH = subNum(s.holOtHours), unusedDays = subNum(s.unusedLeaveDays);
-    var otPay = Math.floor(hourlyOrdinary * 1.5 * otH);
-    var nightPay = Math.floor(hourlyOrdinary * 0.5 * nightH);
-    var holPay = Math.floor(hourlyOrdinary * 1.5 * holH + hourlyOrdinary * 2.0 * holOtH);
-    var unusedPay = Math.floor(hourlyOrdinary * 8 * unusedDays);
+    var otPay = Math.floor(hourlyForOt * 1.5 * otH);
+    var nightPay = Math.floor(hourlyForOt * 0.5 * nightH);
+    var holPay = Math.floor(hourlyForOt * 1.5 * holH + hourlyForOt * 2.0 * holOtH);
+    var unusedPay = Math.floor(hourlyForOt * 8 * unusedDays);
     res.monthly = {
       base: base, serviceYears: serviceYears, servicePay: servicePay, meal: meal, risk: risk,
       spouse: spouse, dep: dep, ch1: ch1, ch2: ch2, ch3: ch3, family: family,
       fixedMonthly: fixedMonthly, monthlyTotal: monthlyTotal,
       adequate: adequate, adequateBase: adequateBase, adequateGap: adequateGap,
       autoHoliday: autoHoliday, holidayCount: holidayCount, holidayBonus: holidayBonus,
-      hourlyOrdinary: hourlyOrdinary, otH: otH, nightH: nightH, holH: holH, holOtH: holOtH, unusedDays: unusedDays,
+      monthlyHoursForWorking: monthlyHoursForWorking, hourlyOrdinaryBase: hourlyOrdinary, hourlyOrdinaryAdj: hourlyOrdinaryAdj,
+      hourlyOrdinary: hourlyForOt, otH: otH, nightH: nightH, holH: holH, holOtH: holOtH, unusedDays: unusedDays,
       otPay: otPay, nightPay: nightPay, holPay: holPay, unusedPay: unusedPay,
       extrasTotal: otPay + nightPay + holPay + unusedPay
     };
@@ -2312,7 +2475,7 @@
     /* 공정수당(계약기간 1년 미만, 공정수당 지급표 기준) */
     var allowanceEligible = false, allowanceAmount = 0, allowanceBracket = '', allowanceCalc = '', allowanceReason = '';
     if (!hasPeriod) allowanceReason = '근로계약 기간(시작일·종료일)을 입력하면 공정수당을 계산합니다.';
-    else if (end >= addMonths(start, 12)) allowanceReason = '근로계약 기간이 1년 이상 — 퇴직금 지급 대상(공정수당 미지급).';
+    else if (months >= 12) allowanceReason = '근로계약 기간이 1년 이상 — 퇴직금 지급 대상(공정수당 미지급).';
     else {
       allowanceEligible = true;
       var table = FAIR.allowanceTable || [];
@@ -2326,7 +2489,7 @@
         allowanceCalc = '(' + comma(FAIR.allowanceBaseUnder1Month || 382000) + '원 ÷ ' + dim + '일 × ' + totalDays + '일)' + (whFactor !== 1 ? ' × (' + weeklyHours + '시간 ÷ 40시간)' : '') + ' = ' + comma(allowanceAmount) + '원(10원 미만 절사)';
       } else {
         var b = null;
-        for (var i = 0; i < table.length; i++) { if (end < addMonths(start, table[i].max)) { b = table[i]; break; } }
+        for (var i = 0; i < table.length; i++) { if (months < table[i].max) { b = table[i]; break; } }
         if (!b) b = table[table.length - 1];
         var baseAmt = b.amount;
         allowanceAmount = Math.floor(baseAmt * whFactor);
@@ -2340,13 +2503,16 @@
     res.allowanceCalc = allowanceCalc;
     res.allowanceReason = allowanceReason;
 
-    /* 퇴직금 */
-    var retireEligible = hasPeriod && (res.totalServiceMonths >= (SUB.retirement.minYears || 1) * 12);
+    /* 퇴직금 — 계속근로 1년 이상 + 4주 평균 1주 소정근로시간 15시간 이상 */
+    var retireYearOk = hasPeriod && (res.totalServiceMonths >= (SUB.retirement.minYears || 1) * 12);
+    var retireHoursOk = weeklyHours >= 15;
+    var retireEligible = retireYearOk && retireHoursOk;
     var retireYears = retireEligible ? Math.floor(res.totalServiceMonths / 12 * 10) / 10 : 0;
     var dbPerYear = Math.floor(monthlyTotal * 12 / 365 * 30);
     var dcPerYear = Math.floor(monthlyTotal);
     res.retire = {
-      eligible: retireEligible, years: retireYears, dbPerYear: dbPerYear, dcPerYear: dcPerYear,
+      eligible: retireEligible, yearOk: retireYearOk, hoursOk: retireHoursOk, weeklyHours: weeklyHours,
+      years: retireYears, dbPerYear: dbPerYear, dcPerYear: dcPerYear,
       dbTotal: Math.floor(dbPerYear * (res.totalServiceMonths / 12)), dcTotal: Math.floor(dcPerYear * (res.totalServiceMonths / 12))
     };
 
@@ -2367,16 +2533,17 @@
     var persons = Math.max(1, Math.min(9, personsRaw));
     var agReason = subAgencyReason(s.agReason);
     var agDays = (s.agStart && s.agEnd && diffDays(s.agStart, s.agEnd) >= 0) ? diffDays(s.agStart, s.agEnd) + 1 : 0;
-    var agMonths = agDays ? (agDays / 30.4375) : 0;
+    var agMonths = agDays ? calendarMonths(s.agStart, s.agEnd) : 0;
+    var agMonthsExact = agDays ? calendarMonthsExact(s.agStart, s.agEnd) : 0;
     var agProblems = [];
     if (personsRaw > ag.maxPersons) agProblems.push('업무대행공무원은 5인 이내로 지정해야 합니다(현재 ' + personsRaw + '인).');
-    if (agReason.maxMonths != null && agDays > 0 && agMonths >= agReason.maxMonths) agProblems.push('「' + agReason.label + '」은 ' + agReason.period + ' 결원만 수당 지급 대상입니다(대행기간 ' + Math.round(agMonths * 10) / 10 + '개월).');
+    if (agReason.maxMonths != null && agDays > 0 && agMonths >= agReason.maxMonths) agProblems.push('「' + agReason.label + '」은 ' + agReason.period + ' 결원만 수당 지급 대상입니다(대행기간 ' + agMonths + '개월).');
     if (agReason.minDays > 0 && agDays > 0 && agDays < agReason.minDays) agProblems.push('「' + agReason.label + '」은 ' + agReason.minDays + '일 이상 연속된 결원만 해당합니다(대행기간 ' + agDays + '일).');
     if (agReason.parental && !agDays) agProblems.push('대행기간(시작일·종료일)을 입력하면 지급 기간을 확인할 수 있습니다.');
     var agSubHired = !!s.agSubHired;
     var agPerPerson = agSubHired ? 0 : Math.floor(ag.monthly / persons);
     res.agency = {
-      persons: persons, personsRaw: personsRaw, reason: agReason, days: agDays, months: Math.round(agMonths * 10) / 10,
+      persons: persons, personsRaw: personsRaw, reason: agReason, days: agDays, months: agMonths, monthsExact: Math.round(agMonthsExact * 10) / 10,
       subHired: agSubHired, monthly: ag.monthly, perPerson: agPerPerson,
       eligible: !agSubHired && agProblems.length === 0, problems: agProblems,
       bad: s.agStart && s.agEnd && diffDays(s.agStart, s.agEnd) < 0
@@ -2879,6 +3046,7 @@
   /* ============================ 공개 API ============================ */
   window.GWDoc = {
     escHtml: escHtml, escXml: escXml,
+    calendarMonths: calendarMonths, calendarPeriod: calendarPeriod, monthsAtLeast: monthsAtLeast, calendarMonthsExact: calendarMonthsExact,
     modelToSheetHtml: modelToSheetHtml, modelsToSheetsHtml: modelsToSheetsHtml, modelToHtmlInner: modelToHtmlInner,
     modelToDocFile: modelToDocFile, modelToDocxU8: modelToDocxU8, modelToHwpxU8: modelToHwpxU8,
     modelToPlainText: modelToPlainText, modelToAoa: modelToAoa, buildXlsxU8: buildXlsxU8,
@@ -2893,7 +3061,7 @@
     buildStaffPlan: buildStaffPlan, buildStaffNotice: buildStaffNotice, buildStaffDraft: buildStaffDraft,
     staffContractInfo: staffContractInfo, buildStaffContract: buildStaffContract, buildPanelPledge: buildPanelPledge,
     buildDisqualConfirm: buildDisqualConfirm, buildExclusionCheck: buildExclusionCheck,
-    neulbomCalc: neulbomCalc, buildNeulbomContract: buildNeulbomContract, buildNeulbomPledge: buildNeulbomPledge, buildNeulbomPledgeParts: buildNeulbomPledgeParts, buildNeulbomPay: buildNeulbomPay,
+    neulbomCalc: neulbomCalc, laborInsCalc: laborInsCalc, buildNeulbomContract: buildNeulbomContract, buildNeulbomPledge: buildNeulbomPledge, buildNeulbomPledgeParts: buildNeulbomPledgeParts, buildNeulbomPay: buildNeulbomPay,
     buildNeulbomNotice: buildNeulbomNotice, buildNeulbomEval: buildNeulbomEval,
     fairStaffCalc: fairStaffCalc, buildFairGuide: buildFairGuide, workDayCount: workDayCount,
     substituteCalc: substituteCalc, buildSubNotice: buildSubNotice, buildSubContract: buildSubContract,

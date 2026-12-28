@@ -303,9 +303,29 @@
     return type === 'hourly' ? [3, 3, 3, 3, 3, 0, 0] : [8, 8, 8, 8, 8, 0, 0];
   }
 
+  function teacherInsuranceRates(year) {
+    var R = D.INSURANCE_RATES || {};
+    var r = R[year] || R['2026'] || { employment: 0.9, pension: 4.75, health: 3.595, ltc: 0.4724 };
+    return { employment: r.employment, pension: r.pension, health: r.health, ltc: r.ltc };
+  }
+  function insYearResolved(T) {
+    if (T.insYear === '2026' || T.insYear === '2027') return T.insYear;
+    var y = String(T.start || TODAY).slice(0, 4);
+    return (D.INSURANCE_RATES && D.INSURANCE_RATES[y]) ? y : '2026';
+  }
+  function applyTeacherInsuranceYear(T) {
+    if (!T.insYear) T.insYear = 'auto';
+    var y = insYearResolved(T);
+    if (T.insYearApplied === y) return false;
+    T.rates = teacherInsuranceRates(y);
+    T.insYearApplied = y;
+    return true;
+  }
+
   function defaultTeacher() {
     var start = U.addDays(TODAY, 1);
     var end = U.addDays(TODAY, 16);
+    var y0 = String(start).slice(0, 4);
     return {
       start: start, end: end,
       level: '초등학교', city: '춘천시', area: '동면', schoolName: '만천초등학교',
@@ -317,7 +337,8 @@
       rows: null,
       excludeRanges: [],
       lunchRate: 4970,
-      rates: { employment: 0.9, pension: 4.5, health: 3.545, ltc: 0.4592 },
+      rates: teacherInsuranceRates(y0),
+      insYear: 'auto', insYearApplied: ((D.INSURANCE_RATES || {})[y0] ? y0 : '2026'),
       insOn: { employment: true, pension: false, health: false, ltc: false },
       taxMode: 'auto', taxAmount: 0,
       trunc10: true, fullAttend: true, skipHolidays: true,
@@ -355,6 +376,7 @@
       org: '만천초등학교', headTitle: '학교장', reception: '만천초등학교 행정실', noticeNo: '2026-01', orgAddr: '',
       phone: '', email: '', reserveRate: 20, wageYear: 2026, basis: D.STAFF_TEXT.basisDefault,
       jobGroup: '무기계약직종', job: firstJob.name, count: 1, reason: '',
+      hireKind: 'general', examType: 'general', foreignCheck: false, panelCheck: false,
       contractType: '기간제', start: d.hireStart, end: U.addDays(U.addMonths(d.hireStart, 6), -1),
       hours: '주 40시간 (08:30~17:30, 월~금)', workplace: '', payText: '', duties: '', req: firstJob.req, pref: '',
       dates: d, changeNotice: false, changeDate: '',
@@ -526,7 +548,9 @@
     var T = S.teacher;
     if (!T || !T.start || !T.end) return null;
     if (U.diffDays(T.start, T.end) < 0) return null;
-    var under1m = T.end < U.addMonths(T.start, 1);
+    /* 종료일 포함 달력상 1개월 미만 → 강사, 1개월 이상 → 기간제 교원 (예: 2027-02-01~02-28 = 1개월) */
+    var cm = U.calendarMonths(T.start, T.end);
+    var under1m = cm == null || cm < 1;
     if (!under1m) return 'contract';
     return T.mode === 'daily' ? 'daily' : 'hourly';
   }
@@ -619,14 +643,15 @@
       taxLabel: '', taxModeResolved: 'none',
       rows: [], weekRows: [], monthRows: [], monthSummary: '',
       totalHours: 0, workDays: 0, classDays: 0, weeklyHours: 0, weeklyEligibleWeeks: 0,
-      contractDays: 0, under1m: false, under3: false, budget: null,
+      contractDays: 0, months: 0, under1m: false, under3: false, budget: null,
       hoursDesc: ''
     };
     if (!type) return calc;
     calc.valid = true;
     calc.contractDays = U.diffDays(T.start, T.end) + 1;
-    calc.under1m = T.end < U.addMonths(T.start, 1);
-    calc.under3 = T.end < U.addMonths(T.start, 3);
+    calc.months = U.calendarMonths(T.start, T.end) || 0;
+    calc.under1m = calc.months < 1;
+    calc.under3 = calc.months < 3;
     calc.rows = (T.rows || []).slice();
 
     /* 단가 검증 */
@@ -697,7 +722,9 @@
           if (nIso < T.start || nIso > T.end) continue;
           if (num(T.weekHours[whIndex(nIso)]) > 0) { nextExists = true; break; }
         }
-        var eligible = hoursThisWeek >= 15 && T.fullAttend && workedAll && nextExists;
+        /* 주휴수당: 주 15시간 이상·개근 + (다음 주 근무 예정 또는 주휴일(일요일)까지 근로관계 유지) */
+        var holidayCovered = T.end >= sunday;
+        var eligible = hoursThisWeek >= 15 && T.fullAttend && workedAll && (nextExists || holidayCovered);
         var pay = 0;
         if (eligible) {
           var raw = (Math.min(hoursThisWeek, 40) / 40) * 8 * hourlyEq;
@@ -705,7 +732,7 @@
         }
         calc.weekRows.push({
           label: wi + '주차', range: U.fmtK(monday).slice(5) + ' ~ ' + U.fmtK(sunday).slice(5),
-          hours: hoursThisWeek, full: workedAll, next: nextExists, eligible: eligible, pay: pay
+          hours: hoursThisWeek, full: workedAll, next: nextExists, holiday: holidayCovered, eligible: eligible, pay: pay
         });
         if (eligible) calc.weeklyEligibleWeeks++;
         calc.weeklyPay += pay;
@@ -727,10 +754,11 @@
     if (T.insOn.health) calc.ins.health = truncFn(gross * num(T.rates.health) / 100);
     if (T.insOn.ltc) calc.ins.ltc = truncFn(gross * num(T.rates.ltc) / 100);
 
-    /* 소득세 */
+    /* 소득세 — 3개월 미만이라도 일용근로소득/월정액(상용) 근로소득을 선택할 수 있고, 자동은 1개월 미만만 일용으로 본다. 소액부징수(1,000원 미만) 적용 */
     var mode = T.taxMode;
-    if (mode === 'auto') mode = calc.under3 ? 'daily' : 'simplified';
+    if (mode === 'auto') mode = calc.under1m ? 'daily' : 'simplified';
     calc.taxModeResolved = mode;
+    calc.smallTaxExempt = false;
     if (mode === 'daily') {
       var taxSum = 0;
       validRows.forEach(function (r) {
@@ -740,14 +768,18 @@
         else if (type === 'daily') dailyWage = calc.dailyRate;
         else dailyWage = calc.monthlyPay / 30;
         var taxable = Math.max(0, dailyWage - 150000);
-        taxSum += Math.floor(taxable * 0.027);
+        var dTax = Math.floor(taxable * 0.027);
+        if (dTax < 1000) dTax = 0; /* 일용근로소득 소액부징수 */
+        taxSum += dTax;
       });
       calc.tax = truncFn(taxSum);
-      calc.taxLabel = '일용근로자 방식 (일급 − 150,000원) × 2.7%';
+      calc.taxLabel = '일용근로소득 (일급 − 150,000원) × 2.7% · 소액부징수(1,000원 미만) 적용';
     } else if (mode === 'simplified') {
       var mf = monthFraction(T.start, T.end);
-      calc.tax = truncFn(num(T.taxAmount) * mf);
-      calc.taxLabel = '간이세액표 월 소득세액 ' + U.comma(num(T.taxAmount)) + '원 × 월할 ' + (Math.round(mf * 100) / 100);
+      var rawTax = truncFn(num(T.taxAmount) * mf);
+      if (rawTax > 0 && rawTax < 1000) { rawTax = 0; calc.smallTaxExempt = true; }
+      calc.tax = rawTax;
+      calc.taxLabel = '월정액(상용) 근로소득 — 간이세액표 월 소득세액 ' + U.comma(num(T.taxAmount)) + '원 × 월할 ' + (Math.round(mf * 100) / 100) + (calc.smallTaxExempt ? ' (소액부징수 1,000원 미만 징수 면제)' : ' · 소액부징수(1,000원 미만) 적용');
     } else {
       calc.tax = 0;
       calc.taxLabel = '원천징수 안 함';
@@ -769,18 +801,47 @@
 
     if (calc.classDays === 0) calc.warnings.push('수업(근무)일이 0일입니다. 근무기간·요일별 수업시간·제외기간을 확인하세요.');
     if (type !== 'contract' && calc.weeklyHours < 15) calc.warnings.push('주 ' + calc.weeklyHours + '시간 — 주 15시간 미만으로 주휴수당(주차수당) 대상이 아닙니다.');
-    if (type !== 'contract' && calc.weeklyHours >= 15 && T.fullAttend && calc.weekRows.length && calc.weeklyPay === 0) calc.warnings.push('주휴수당 요건(개근·다음 주 근무 예정)을 충족하는 주가 없습니다.');
+    if (type !== 'contract' && calc.weeklyHours >= 15 && T.fullAttend && calc.weekRows.length && calc.weeklyPay === 0) calc.warnings.push('주휴수당 요건(개근·다음 주 근무 또는 주휴일 재직)을 충족하는 주가 없습니다.');
     return calc;
   }
 
-  function ageCheckText(T) {
-    if (!T.birthdate) return { cls: 'muted', text: '생년월일을 넣으면 만 나이와 상한연령(70세) 초과 여부를 확인해 드립니다.' };
+  function teacherAgeLimit(type) {
+    var L = D.TEACHER_LIMITS || { contract: 68, hourly: 70, daily: 70 };
+    return type === 'contract' ? L.contract : (type === 'hourly' ? L.hourly : L.daily);
+  }
+  function ageCheckText(T, type) {
+    type = type || teacherType();
+    var limit = teacherAgeLimit(type);
+    var who = type === 'contract' ? '기간제교원' : '강사';
+    if (!T.birthdate) return { cls: 'muted', over: false, limit: limit, label: who,
+      text: '생년월일을 넣으면 만 나이와 상한연령을 확인해 드립니다. (기간제교원 만 68세 이하 / 강사 만 70세 이하)' };
     var b = U.parseISO(T.birthdate), base = U.parseISO(T.start || TODAY);
-    if (!b || !base) return { cls: 'muted', text: '날짜를 확인하세요.' };
+    if (!b || !base) return { cls: 'muted', over: false, limit: limit, label: who, text: '날짜를 확인하세요.' };
     var age = base.getFullYear() - b.getFullYear();
     if (base.getMonth() < b.getMonth() || (base.getMonth() === b.getMonth() && base.getDate() < b.getDate())) age--;
-    if (age > 70) return { cls: 'err', text: '만 ' + age + '세 — 상한연령(70세) 초과: 강사로 임용할 수 없습니다.' };
-    return { cls: 'ok', text: '만 ' + age + '세 — 상한연령(70세) 이하 (임용 가능)' };
+    if (age < 0) return { cls: 'muted', over: false, limit: limit, label: who, text: '생년월일을 확인하세요.' };
+    if (age > limit) {
+      if (type === 'contract') {
+        return { cls: 'err', over: true, age: age, limit: limit, label: who,
+          text: '만 ' + age + '세 — 기간제교원 상한연령(68세) 초과: 원칙적으로 임용할 수 없습니다. 다만 1차 공개채용 지원자가 없을 경우 인사자문위원회 심의를 거쳐 2차 공개채용에서 68세 초과 임용이 가능합니다.' };
+      }
+      return { cls: 'err', over: true, age: age, limit: limit, label: who,
+        text: '만 ' + age + '세 — 강사 상한연령(70세) 초과: 강사로 임용할 수 없습니다.' };
+    }
+    return { cls: 'ok', over: false, age: age, limit: limit, label: who,
+      text: '만 ' + age + '세 — ' + who + ' 상한연령(' + limit + '세) 이하 (임용 가능)' };
+  }
+
+  function renderTeacherAgeTable(type) {
+    var tbl = el('t-age-table');
+    if (!tbl) return;
+    var L = D.TEACHER_LIMITS || { contract: 68, hourly: 70, daily: 70 };
+    var isContract = type === 'contract';
+    var isLecturer = type === 'hourly' || type === 'daily';
+    tbl.innerHTML = '<thead><tr><th>채용 구분</th><th>상한연령</th><th>현재 선택</th><th>비고</th></tr></thead><tbody>' +
+      '<tr id="t-age-row-contract"' + (isContract ? ' class="sum-row"' : '') + '><td>기간제 교원(계약제 교원)</td><td><b>만 ' + L.contract + '세 이하</b></td><td>' + (isContract ? '✓ 현재 채용 구분에 적용' : '-') + '</td><td>1차 공개채용 지원자가 없을 시 인사자문위원회 심의를 거쳐 2차 공개채용에서 68세 초과 임용 가능</td></tr>' +
+      '<tr id="t-age-row-lecturer"' + (isLecturer ? ' class="sum-row"' : '') + '><td>강사(시간강사·전일제 강사)</td><td><b>만 ' + L.hourly + '세 이하</b></td><td>' + (isLecturer ? '✓ 현재 채용 구분에 적용' : '-') + '</td><td>시간강사·전일제 강사에 적용</td></tr>' +
+      '</tbody>';
   }
 
   /* =====================================================================
@@ -795,11 +856,17 @@
       return '<option value="' + esc(l) + '"' + (l === T.level ? ' selected' : '') + '>' + esc(l) + '</option>';
     }).join('');
     var weekLabels = ['월', '화', '수', '목', '금', '토', '일'];
+    var ST = D.TEACHER_2027_STATUS || {};
     return '' +
+      '<div class="card" id="t-status-2027">' +
+      '  <h2><span class="step-no">📌</span>2027년 봉급표 · 지침 적용 현황</h2>' +
+      '  <div class="banner info" id="t-status-pay"><b>' + esc(ST.payTitle || '2027년 공무원보수규정 [별표 11] — 공포 전') + '</b><br>' + esc(ST.pay || '') + '</div>' +
+      '  <div class="banner warn" id="t-status-guide"><b>' + esc(ST.guideTitle || '2027 강원특별자치도교육청 계약제교원 운영 지침 — 미게시') + '</b><br>' + esc(ST.guide || '') + '</div>' +
+      '</div>' +
       '<div class="card classifier">' +
       '  <div class="card-head"><h2><span class="step-no">1</span>유형 판별기</h2>' +
       '    <div class="legend"><span class="pill req-pill">노란 칸 = 꼭</span><span class="pill opt-pill">연두 칸 = 알면 넣어요</span></div></div>' +
-      '  <p class="hint">근무기간·학교급·지역을 고르면 <b>시간강사 / 전일제 강사 / 기간제 교원(계약제 교원)</b>을 자동으로 판별해 그에 맞는 단가·서식으로 바꿔 드립니다. (2026 강원특별자치도교육청 계약제교원 운영 지침 기준)</p>' +
+      '  <p class="hint">근무기간·학교급·지역을 고르면 <b>시간강사 / 전일제 강사 / 기간제 교원(계약제 교원)</b>을 자동으로 판별해 그에 맞는 단가·서식으로 바꿔 드립니다. (현행 계약제교원 운영 지침 2026. 3. 1. 시행본 기준 · 2027 지침은 미게시)</p>' +
       '  <div class="form-grid cols-4">' +
       '    <label class="field req"><span>근무 시작일</span><input type="date" id="cls-start" data-tf="start" value="' + esc(T.start) + '"></label>' +
       '    <label class="field req"><span>근무 종료일</span><input type="date" id="cls-end" data-tf="end" value="' + esc(T.end) + '"></label>' +
@@ -829,9 +896,9 @@
       '    <div id="t-basic-dynamic"></div>' +
       '    <div id="t-budget-note" class="banner"></div>' +
       '    <div class="notes-grid">' +
-      '      <div class="note-box"><b>2026 시간강사 단가</b><br>가호 35,000원 · 나호 32,000원 · 다호 30,000원<br><span class="muted">예·체능·특성화(정원외) 교과 30,000~50,000원 / 보결수당 22,000원(전지역)</span></div>' +
+      '      <div class="note-box"><b>시간강사 단가 (현행 지침 2026. 3. 1. 시행본)</b><br>가호 35,000원 · 나호 32,000원 · 다호 30,000원<br><span class="muted">예·체능·특성화(정원외) 교과 30,000~50,000원 / 보결수당 22,000원(전지역)</span></div>' +
       '      <div class="note-box"><b>전일제 강사 1일 단가</b><br>가호 150,000원 이내 · 나·다호 130,000원 이내<br><span class="muted">1개월 미만 결원 대체·일시 보충에 시간 단위가 아닌 전일 근무로 채용</span></div>' +
-      '      <div class="note-box"><b>기간제 교원(계약제 교원)</b><br>1개월 이상 — 2026 공무원보수규정 [별표 11] 봉급표(1~40호봉)<br><span class="muted">기간제교원은 산정 호봉 봉급을 고정급으로 지급</span></div>' +
+      '      <div class="note-box"><b>기간제 교원(계약제 교원)</b><br>1개월 이상 — 2026년 확정 공무원보수규정 [별표 11] 봉급표(1~40호봉)<br><span class="muted">기간제교원은 산정 호봉 봉급을 고정급으로 지급 · 2027년 봉급표는 입법예고·공포 전</span></div>' +
       '    </div>' +
       '  </div>' +
       '</div>' +
@@ -876,21 +943,26 @@
       '        <h3>소득세 · 지방소득세</h3>' +
       '        <label class="field opt"><span>소득세 방식</span>' +
       '          <select data-tf="taxMode">' +
-      '            <option value="auto"' + (T.taxMode === 'auto' ? ' selected' : '') + '>자동 (3개월 미만 일용 · 이상 간이세액 입력)</option>' +
-      '            <option value="daily"' + (T.taxMode === 'daily' ? ' selected' : '') + '>일용근로자 방식</option>' +
-      '            <option value="simplified"' + (T.taxMode === 'simplified' ? ' selected' : '') + '>간이세액표 금액 직접 입력</option>' +
+      '            <option value="auto"' + (T.taxMode === 'auto' ? ' selected' : '') + '>자동 (1개월 미만 일용근로소득 / 1개월 이상 월정액(상용) 근로소득)</option>' +
+      '            <option value="daily"' + (T.taxMode === 'daily' ? ' selected' : '') + '>일용근로소득 — (일급 − 150,000원) × 2.7%</option>' +
+      '            <option value="simplified"' + (T.taxMode === 'simplified' ? ' selected' : '') + '>월정액(상용) 근로소득 — 간이세액표 월 소득세액 직접 입력</option>' +
       '            <option value="none"' + (T.taxMode === 'none' ? ' selected' : '') + '>원천징수 안 함</option>' +
       '          </select></label>' +
       '        <label class="field opt" id="t-tax-amount-wrap"><span>간이세액표 월 소득세액 (원)</span><input type="number" min="0" step="10" data-tf="taxAmount" value="' + num(T.taxAmount) + '"></label>' +
-      '        <p class="hint">일용근로자: (일급 − 150,000원) × 2.7% / 지방소득세는 소득세의 10%.</p>' +
+      '        <p class="hint">소액부징수: 징수할 소득세액이 <b>1,000원 미만</b>이면 소득세를 징수하지 않습니다. 임용기간이 3개월 미만이어도 월정액으로 지급하면 <b>월정액(상용) 근로소득</b>으로 원천징수할 수 있으므로 위에서 직접 고르세요. 지방소득세는 소득세의 10%.</p>' +
       '      </div>' +
       '      <div class="setting-box">' +
       '        <h3>4대보험 (근로자 부담)</h3>' +
+      '        <label class="field opt"><span>보험료율 기준 연도</span><select data-tf="insYear">' +
+      '          <option value="auto"' + (T.insYear === 'auto' ? ' selected' : '') + '>자동 (계약 시작일 연도)</option>' +
+      '          <option value="2026"' + (T.insYear === '2026' ? ' selected' : '') + '>2026년</option>' +
+      '          <option value="2027"' + (T.insYear === '2027' ? ' selected' : '') + '>2027년</option>' +
+      '        </select></label>' +
       '        <div class="ins-row"><label class="check"><input type="checkbox" data-tf="insOn.employment"' + (T.insOn.employment ? ' checked' : '') + '> 고용보험</label><input type="number" step="0.001" class="rate-in" data-tf="rates.employment" value="' + T.rates.employment + '"><span>%</span></div>' +
       '        <div class="ins-row"><label class="check"><input type="checkbox" data-tf="insOn.pension"' + (T.insOn.pension ? ' checked' : '') + '> 국민연금</label><input type="number" step="0.001" class="rate-in" data-tf="rates.pension" value="' + T.rates.pension + '"><span>%</span></div>' +
       '        <div class="ins-row"><label class="check"><input type="checkbox" data-tf="insOn.health"' + (T.insOn.health ? ' checked' : '') + '> 건강보험</label><input type="number" step="0.001" class="rate-in" data-tf="rates.health" value="' + T.rates.health + '"><span>%</span></div>' +
       '        <div class="ins-row"><label class="check"><input type="checkbox" data-tf="insOn.ltc"' + (T.insOn.ltc ? ' checked' : '') + '> 장기요양</label><input type="number" step="0.0001" class="rate-in" data-tf="rates.ltc" value="' + T.rates.ltc + '"><span>%</span></div>' +
-      '        <p class="hint">요율은 참고 기본값입니다. 최신 고시 요율을 확인해 수정하세요.</p>' +
+      '        <p class="hint" id="t-ins-year-note"></p>' +
       '      </div>' +
       '    </div>' +
 
@@ -907,16 +979,19 @@
       '    <div class="table-tools"><button type="button" class="btn sm" id="t-sched-auto">계약시작일 기준 자동 계산</button><span class="muted">날짜를 직접 고치면 자동 계산이 해제됩니다.</span></div>' +
       '    <div class="table-scroll"><table class="grid-table" id="t-sched-table"></table></div>' +
       '    <div id="t-sched-warn"></div>' +
+      '    <div class="note-box" id="t-notice-rule"><b>3개월 이상 공개채용 공고</b><br>3개월 이상 기간제 교원은 인력풀 지원자가 없을 경우 공개채용 공고가 원칙입니다. <b>강원특별자치도교육청 및 교육지원청 홈페이지에 3일(공고일 제외) 이상</b> 공고하고, <b>학교 홈페이지에는 공고하지 않습니다.</b></div>' +
       '  </div>' +
-      '  <div class="card">' +
+      '  <div class="card" id="t-age-card">' +
       '    <h2><span class="step-no">4</span>상한연령 · 결격사유 확인</h2>' +
+      '    <p class="hint">채용 구분에 따라 상한연령 기준이 자동으로 바뀝니다 — <b>기간제 교원은 만 68세 이하</b>, <b>시간강사·전일제 강사는 만 70세 이하</b>.</p>' +
       '    <div class="form-grid cols-2">' +
       '      <label class="field opt"><span>지원자 생년월일 (저장하지 않음)</span><input type="date" data-tf="birthdate" value="' + esc(T.birthdate) + '"></label>' +
       '    </div>' +
       '    <div id="t-age-result" class="banner"></div>' +
+      '    <div class="table-scroll"><table class="grid-table" id="t-age-table"></table></div>' +
       '    <div class="note-box"><b>「교육공무원법」 제10조의4 결격사유 (확인 사항)</b><ol class="small-ol">' +
       '      <li>대한민국 국민이 아닌 사람(복수국적자는 임용 후 6개월 내 외국국적 포기)</li>' +
-      '      <li>정년 미만인지 확인(강사 상한연령 70세)</li>' +
+      '      <li>정년 미만인지 확인 — 기간제교원 상한연령 68세, 강사 상한연령 70세 (기간제교원이 68세를 초과하면 1차 공개채용 지원자가 없을 시 인사자문위원회 심의를 거쳐 2차 공개채용에서 임용 가능)</li>' +
       '      <li>금고 이상의 형을 받고 집행이 종료·면제된 날부터 10년이 지나지 않은 사람(성범죄·마약·아동학대 등은 영구)</li>' +
       '      <li>금고 이상의 형을 선고유예 받아 그 기간 중에 있는 사람</li>' +
       '      <li>자격 취소 처분 후 3년이 지나지 않은 사람, 징계·해임 후 3년이 지나지 않은 사람</li>' +
@@ -924,9 +999,17 @@
       '      <li>성범죄·아동학대관련범죄 등 관계 법령에 따라 임용이 제한된 사람</li>' +
       '    </ol></div>' +
       '  </div>' +
+      '  <div class="card" id="t-eval-card">' +
+      '    <h2><span class="step-no">4</span>기간제교원 근무활동평가 · 보고</h2>' +
+      '    <div id="t-eval-status" class="banner"></div>' +
+      '    <div class="note-box"><b>평가 · 보고 기준</b><ol class="small-ol">' +
+      '      <li><b>임용기간 2개월 이상 기간제교원</b>은 근무활동평가 의무 대상입니다. 계약 시 <b>평가 동의서 [서식 4-7]</b>를 징구하고, <b>계약 종료 전일까지</b> 근무활동평가서 <b>[서식 8-2]</b>를 작성합니다.</li>' +
+      '      <li><b>임용기간 6개월 이상</b>이거나 평가 항목 중 <b>「미흡」 이하가 2개 항목 이상</b>이면 <b>계약 종료 후 5일 내</b> 교육지원청에 보고합니다(<b>[서식 8-3]</b>).</li>' +
+      '    </ol></div>' +
+      '  </div>' +
       '  <div class="card">' +
       '    <h2><span class="step-no">4</span>감사 점검 체크리스트 <span id="t-check-count" class="count-badge"></span></h2>' +
-      '    <p class="hint">실제 채용·계약 전에 아래 항목을 하나씩 확인하세요. 각 항목은 2026 강원 계약제교원 운영 지침 기준입니다.</p>' +
+      '    <p class="hint">실제 채용·계약 전에 아래 항목을 하나씩 확인하세요. 각 항목은 현행 계약제교원 운영 지침(2026. 3. 1. 시행본) 기준입니다.</p>' +
       '    <div id="t-checklist" class="checklist"></div>' +
       '  </div>' +
       '</div>' +
@@ -1010,14 +1093,15 @@
       }
       box.innerHTML =
         '<div class="form-grid cols-3">' +
-        '  <label class="field req"><span>호봉 (2026 교원 봉급표)</span><select id="t-step" data-tf="step">' + stepOpts.join('') + '</select></label>' +
+        '  <label class="field req"><span>호봉 (현재 적용 2026년 확정 교원 봉급표)</span><select id="t-step" data-tf="step">' + stepOpts.join('') + '</select></label>' +
         '  <label class="field ' + (T.payOverride ? 'req' : 'opt') + '"><span>월 봉급 (원)' + (T.payOverride ? '' : ' — 자동') + '</span>' +
         '    <input type="number" id="t-monthly-pay" data-tf="monthlyPay" step="100" value="' + num(T.monthlyPay) + '"' + (T.payOverride ? '' : ' disabled') + '></label>' +
         '  <div class="field"><span>적용 봉급표</span><div class="readout">2026 [별표 11] ' + calc.step + '호봉</div></div>' +
         '</div>' +
         '<label class="check-line-block"><input type="checkbox" data-tf="payOverride"' + (T.payOverride ? ' checked' : '') + '> <span><b>호봉획정 결과에 따라 월 봉급 직접 입력</b> — 체크하면 월 봉급 칸을 수정할 수 있습니다</span></label>' +
-        '<p class="hint">2026년 공무원보수규정 [별표 11] 유·초·중·고 교원 봉급표 기준. ' + T.level + ' · ' + g3.label + ' 지역 안내입니다. 기간제교원은 같은 규정에 따라 고정급으로 지급합니다.</p>' +
-        '<details class="salary-details"><summary>2026 교원 봉급표 1~40호봉 전체 보기</summary>' +
+        '<p class="hint">2026년 확정 공무원보수규정 [별표 11] 유·초·중·고 교원 봉급표 기준입니다. ' + T.level + ' · ' + g3.label + ' 지역 안내이며, 기간제교원은 같은 규정에 따라 고정급으로 지급합니다.</p>' +
+        '<div class="banner info" id="t-pay-2027-note"><b>2027년 봉급표 안내:</b> ' + esc((D.TEACHER_2027_STATUS || {}).pay || '') + '</div>' +
+        '<details class="salary-details"><summary>2026 교원 봉급표(현재 적용) 1~40호봉 전체 보기</summary>' +
         '<div class="salary-grid">' + D.TEACHER_PAY_2026.map(function (v, idx) {
           return '<div class="sg-cell' + (idx + 1 === calc.step ? ' on' : '') + '"><span>' + (idx + 1) + '호봉</span><b>' + U.comma(v) + '</b></div>';
         }).join('') + '</div>' +
@@ -1171,15 +1255,15 @@
       return;
     }
     var wh = '<h3>주휴수당(주차수당) 산정 내역</h3>' +
-      '<p class="hint">계산식: <b>(1주 약속 근로시간 ÷ 40) × 8시간 × 시급</b> — 주 15시간 이상 + 1주 만근(소정근로일 개근) + 다음 주 근무 예정일 때만 지급합니다.' +
+      '<p class="hint">계산식: <b>(1주 약속 근로시간 ÷ 40) × 8시간 × 시급</b> — 주 15시간 이상 + 1주 만근(소정근로일 개근) + <b>다음 주 근무 예정 또는 주휴일(일요일)까지 근로관계 유지</b>일 때 지급합니다.' +
       (T.fullAttend ? '' : ' <b>현재 “소정근로일 개근”이 꺼져 있어 주휴수당을 계산하지 않습니다.</b>') + '</p>' +
-      '<div class="table-scroll"><table class="grid-table"><thead><tr><th>주차</th><th>기간(월~일)</th><th>약속시간</th><th>개근</th><th>다음 주 근무</th><th>주휴수당</th></tr></thead><tbody>';
+      '<div class="table-scroll"><table class="grid-table"><thead><tr><th>주차</th><th>기간(월~일)</th><th>약속시간</th><th>개근</th><th>다음 주 근무 / 주휴일 재직</th><th>주휴수당</th></tr></thead><tbody>';
     if (!calc.weekRows.length) {
       wh += '<tr><td colspan="6" class="empty">계산할 주차가 없습니다.</td></tr>';
     } else {
       calc.weekRows.forEach(function (w) {
         wh += '<tr class="' + (w.eligible ? 'eligible' : '') + '"><td>' + w.label + '</td><td>' + esc(w.range) + '</td><td class="num">' + w.hours + '시간</td>' +
-          '<td>' + (w.full ? 'O' : 'X') + '</td><td>' + (w.next ? 'O' : 'X') + '</td><td class="num">' + (w.eligible ? U.comma(w.pay) + '원' : (w.hours < 15 ? '15시간 미만' : '대상 아님')) + '</td></tr>';
+          '<td>' + (w.full ? 'O' : 'X') + '</td><td>' + (w.next ? 'O' : 'X') + ' / ' + (w.holiday ? 'O' : 'X') + '</td><td class="num">' + (w.eligible ? U.comma(w.pay) + '원' : (w.hours < 15 ? '15시간 미만' : '대상 아님')) + '</td></tr>';
       });
     }
     wh += '</tbody></table></div>';
@@ -1223,6 +1307,34 @@
     warnBox.innerHTML = w.length ? '<div class="banner warn">' + w.map(esc).join('<br>') + '</div>' : '<div class="banner ok">일정 순서와 공고기간(5일 이상)이 확인되었습니다.</div>';
   }
 
+  function renderTeacherEval(calc) {
+    var box = el('t-eval-status');
+    if (!box) return;
+    var T = S.teacher;
+    if (!calc.valid) { box.className = 'banner info'; box.textContent = '근무기간을 입력하면 기간제교원 근무활동평가·보고 대상 여부를 확인해 드립니다.'; return; }
+    if (calc.type !== 'contract') {
+      box.className = 'banner info';
+      box.textContent = '시간강사·전일제 강사는 기간제교원 근무활동평가 대상이 아닙니다.';
+      return;
+    }
+    var days = calc.contractDays || 0;
+    var cm = U.calendarMonths(T.start, T.end) || 0;
+    var monthsTxt = cm + '개월(' + days + '일)';
+    /* 임용기간 "N개월 이상": 종료일 포함 달력상 개월(예: 2027-03-01~04-30 = 2개월, 01-01~06-30 = 6개월) */
+    var over2 = cm >= 2;
+    var over6 = cm >= 6;
+    if (!over2) {
+      box.className = 'banner info';
+      box.textContent = '임용기간 ' + monthsTxt + ' — 2개월 미만으로 기간제교원 근무활동평가 의무 대상이 아닙니다.';
+    } else if (!over6) {
+      box.className = 'banner info';
+      box.textContent = '임용기간 ' + monthsTxt + ' — 2개월 이상 기간제교원 근무활동평가 의무 대상입니다. 계약 시 평가 동의서 [서식 4-7] 징구, 계약 종료 전일까지 근무활동평가서 [서식 8-2] 작성. (6개월 미만이므로 평가 항목 중 「미흡」 이하가 2개 항목 이상일 때만 계약 종료 후 5일 내 교육지원청 보고 [서식 8-3])';
+    } else {
+      box.className = 'banner warn';
+      box.textContent = '임용기간 ' + monthsTxt + ' — 6개월 이상으로 근무활동평가 의무 대상이며, 계약 종료 후 5일 내 교육지원청 보고 [서식 8-3] 대상입니다. (계약 시 평가 동의서 [서식 4-7] · 계약 종료 전일까지 근무활동평가서 [서식 8-2] · 평가 항목 중 「미흡」 이하 2개 항목 이상도 보고 대상)';
+    }
+  }
+
   function renderTeacherChecklist() {
     var T = S.teacher, box = el('t-checklist');
     if (!box) return;
@@ -1251,9 +1363,23 @@
     });
   }
 
+  function syncTeacherInsuranceInputs() {
+    var T = S.teacher;
+    ['employment', 'pension', 'health', 'ltc'].forEach(function (k) {
+      var inp = qs('#tab-teacher [data-tf="rates.' + k + '"]');
+      if (inp && String(inp.value) !== String(T.rates[k])) inp.value = T.rates[k];
+    });
+    var sel = qs('#tab-teacher [data-tf="insYear"]');
+    if (sel && sel.value !== T.insYear) sel.value = T.insYear;
+    var note = el('t-ins-year-note');
+    if (note) note.innerHTML = '<b>적용 연도: ' + insYearResolved(T) + '년</b> — ' + esc(D.INSURANCE_NOTE || '') + ' 요율은 참고 기본값이며 필요 시 직접 수정할 수 있습니다.';
+  }
+
   function refreshTeacher(opt) {
     opt = opt || {};
     var T = S.teacher;
+    applyTeacherInsuranceYear(T);
+    syncTeacherInsuranceInputs();
     if (opt.rebuildRows || T.rows === null) buildRows();
     var calc = computeTeacher();
     renderTeacherResult(calc);
@@ -1276,10 +1402,13 @@
     renderTeacherDatesTable(calc);
     renderTeacherSummary(calc);
     renderTeacherSchedule();
+    renderTeacherEval(calc);
     renderTeacherChecklist();
-    var age = ageCheckText(T);
+    var age = ageCheckText(T, calc.type);
     var ageBox = el('t-age-result');
     if (ageBox) { ageBox.className = 'banner ' + (age.cls === 'ok' ? 'ok' : age.cls === 'err' ? 'err' : 'info'); ageBox.textContent = age.text; }
+    renderTeacherAgeTable(calc.type);
+    syncTeacherInsuranceInputs();
     var taxWrap = el('t-tax-amount-wrap');
     if (taxWrap) {
       var needTax = calc.taxModeResolved === 'simplified';
@@ -1332,6 +1461,7 @@
       case 'lunchRate': T.lunchRate = num(val); break;
       case 'taxMode': T.taxMode = val; break;
       case 'taxAmount': T.taxAmount = num(val); break;
+      case 'insYear': T.insYear = val; break;
       case 'birthdate': T.birthdate = val; break;
       case 'empName': case 'empBirth': case 'schoolAddress': case 'schoolPhone': case 'payDay': case 'bank': case 'acct': case 'signDate': case 'headTitle':
         T[field] = val; break;
@@ -1582,8 +1712,9 @@
     var reservePct = Math.max(0, Number(s.reserveRate) || 0);
     var reserveN = cnt ? Math.max(0, Math.min(Math.ceil(cnt * reservePct / 100), cnt * 2)) : 0;
     var isFixed = s.contractType === '기간제';
-    var months = (isFixed && d.hireStart && s.end) ? (U.diffDays(d.hireStart, s.end) || 0) : null;
-    var under9 = isFixed && months != null && months < 270;
+    /* 종료일 포함 달력상 개월 — 270일 환산 금지 (예: 2027-01-01~09-30 = 9개월로 9개월 미만 아님) */
+    var months = (isFixed && d.hireStart && s.end) ? U.calendarMonths(d.hireStart, s.end) : null;
+    var under9 = isFixed && months != null && months < 9;
     var totalP = Math.max(1, parseInt(s.panelTotal, 10) || 1);
     var extP = Math.max(0, Math.min(totalP, parseInt(s.panelExternal, 10) || 0));
     var noticeDays = (d.noticeStart && d.applyEnd) ? U.diffDays(d.noticeStart, d.applyEnd) : null;
@@ -1673,8 +1804,27 @@
       add('ok', '채용서류 반환 청구기간 자동 설정', U.fmtK(c.retStart) + ' ~ ' + U.fmtK(c.retEnd) + ' (확정일 +14일 ~ +180일) · 청구일부터 14일 이내 반환 · 반환 고지 공고문 포함 · 공공기록물법에 따라 5년 보존 가능.');
     }
 
-    /* 전형 배점 안내 */
-    add('info', '전형 배점 — 서류 50점(자격 25 + 경력 25) · 면접 50점', '면접전형은 만점의 50% 미만(25점 미만)을 과락으로 불합격 처리합니다. 경력 인정은 최대 3년, 도내 소재 기관·학교의 동일·유사 직종 경력만 인정합니다.');
+    /* 전형 배점 안내 — 직종전환 전형은 자격 10 · 경력 50 · 면접 40 */
+    var SE = D.STAFF_EXTRA || {};
+    if (s.examType === 'transfer') {
+      add('ok', '직종전환 전형 배점 — 자격 10점 · 경력 50점 · 면접 40점', (SE.transferNote || '직종전환 전형은 자격 10점 · 경력 50점 · 면접 40점입니다.') + ' (합계 100점)');
+    } else {
+      add('info', '전형 배점 — 서류 50점(자격 25 + 경력 25) · 면접 50점', '면접전형은 만점의 50% 미만(25점 미만)을 과락으로 불합격 처리합니다. 경력 인정은 최대 3년, 도내 소재 기관·학교의 동일·유사 직종 경력만 인정합니다. 직종전환 전형은 자격 10 · 경력 50 · 면접 40점을 적용합니다.');
+    }
+
+    /* 대체인력 자격요건 구분 */
+    if (s.hireKind === 'substitute') {
+      var subReq = (D.STAFF_SUBSTITUTE_REQ || {})[s.job];
+      add('info', '대체인력 자격요건 — 일반 채용과 구분', subReq || (s.job + ' 대체인력은 일반 채용과 구분되는 별도 기준이 있을 수 있습니다. 공정채용 지침 Ⅲ·Ⅳ·Ⅷ 및 [붙임1]의 대체인력 기준을 확인하세요.'));
+    }
+
+    /* 외국인 취업 가능 체류자격 확인 */
+    if (s.foreignCheck) add('ok', '외국인 취업 가능 체류자격 확인 완료', SE.foreignNote || '외국인 응시자의 취업 가능 체류자격을 확인했습니다.');
+    else add('warn', '외국인 취업 가능 체류자격 확인 미체크', (SE.foreignNote || '') + ' 외국인 응시자가 있으면 취업 가능 체류자격을 확인하고 체크하세요.');
+
+    /* 면접위원 자격 및 제척·회피 확인 */
+    if (s.panelCheck) add('ok', '면접위원 자격·제척·회피 확인 완료', SE.panelNote || '면접위원 자격 요건과 제척·회피 여부를 확인했습니다.');
+    else add('warn', '면접위원 자격·제척·회피 확인 미체크', (SE.panelNote || '') + ' 면접위원 자격 및 응시자와의 제척·회피 여부를 확인하고 체크하세요.');
 
     /* 신체검사 안내 */
     add('info', '채용 신체검사 — 건강검진 대체 통보서 원칙', '국민건강보험공단 ‘채용 건강검진 대체 통보서’(무료, 6개월 이내) 제출이 원칙이며, 급식종사직종은 ‘건강진단결과서(구 보건증)’를 제출합니다. 신규채용자는 채용일부터 1개월 이내 잠복결핵검진을 실시합니다.');
@@ -1726,6 +1876,12 @@
       '    <label class="field req"><span>직종명</span><select id="s-job" data-sf="job"></select></label>' +
       '    <label class="field req"><span>채용인원 (명)</span><input type="number" min="1" step="1" data-sf="count" value="' + num(s.count) + '"></label>' +
       '    <label class="field opt"><span>채용사유</span><input type="text" data-sf="reason" value="' + esc(s.reason) + '" placeholder="예: 결원 보충"></label>' +
+      '    <label class="field req"><span>채용 구분</span><select id="s-hire-kind" data-sf="hireKind">' +
+      '      <option value="general"' + (s.hireKind === 'general' ? ' selected' : '') + '>일반 채용</option>' +
+      '      <option value="substitute"' + (s.hireKind === 'substitute' ? ' selected' : '') + '>대체인력</option></select></label>' +
+      '    <label class="field opt"><span>전형 구분</span><select id="s-exam-type" data-sf="examType">' +
+      '      <option value="general"' + (s.examType === 'general' ? ' selected' : '') + '>일반 전형 (서류 50 + 면접 50)</option>' +
+      '      <option value="transfer"' + (s.examType === 'transfer' ? ' selected' : '') + '>직종전환 전형 (자격 10·경력 50·면접 40)</option></select></label>' +
       '    <label class="field req"><span>근로형태</span><select data-sf="contractType">' +
       '      <option value="기간제"' + (s.contractType === '기간제' ? ' selected' : '') + '>기간제(기간의 정함이 있음)</option>' +
       '      <option value="무기"' + (s.contractType === '무기' ? ' selected' : '') + '>무기계약(기간의 정함 없음)</option></select></label>' +
@@ -1738,7 +1894,8 @@
       '    <label class="field opt span-2"><span>우대조건</span><textarea rows="2" data-sf="pref" placeholder="비우면 취업지원 대상자 가산점·장애인 우대 문구가 들어갑니다">' + esc(s.pref) + '</textarea></label>' +
       '    <label class="field req span-4"><span>응시자격 (직종을 고르면 자동 입력 · 수정 가능)</span><textarea rows="3" id="s-req" data-sf="req" placeholder="예: 자격조건 없음">' + esc(s.req) + '</textarea></label>' +
       '  </div>' +
-      '  <p class="hint">무기계약직종 응시자격은 지침 [붙임1] 직종별 자격요건을 자동으로 채웠습니다. 기간제직종·특수운영직군은 직종별 사업계획에 따릅니다.</p>' +
+      '  <div id="s-req-kind-note" class="banner info"></div>' +
+      '  <p class="hint">일반 채용 응시자격은 지침 [붙임1] 직종별 자격요건을 자동으로 채우고, <b>대체인력</b>은 일반 채용과 구분되는 대체인력 기준을 적용합니다(예: 초등돌봄전담사 대체인력은 자격증 소지자 우선·필수 아님, 방과후학교지원가·전문상담사 등 별도 기준). 정확한 요건은 공정채용 지침 Ⅲ·Ⅳ·Ⅷ 및 [붙임1]을 확인하세요.</p>' +
       '</div>' +
 
       '<div class="card">' +
@@ -1763,6 +1920,10 @@
       '      <div class="form-grid cols-2">' +
       '        <label class="field opt"><span>면접위원 총수 (명)</span><input type="number" min="1" step="1" data-sf="panelTotal" value="' + num(s.panelTotal) + '"></label>' +
       '        <label class="field opt"><span>그중 외부위원 수 (명)</span><input type="number" min="0" step="1" data-sf="panelExternal" value="' + num(s.panelExternal) + '"></label>' +
+      '      </div>' +
+      '      <div class="row-inline checks">' +
+      '        <label class="check"><input type="checkbox" id="s-foreign-check" data-sf="foreignCheck"' + (s.foreignCheck ? ' checked' : '') + '> 외국인 취업 가능 체류자격 확인</label>' +
+      '        <label class="check"><input type="checkbox" id="s-panel-check" data-sf="panelCheck"' + (s.panelCheck ? ' checked' : '') + '> 면접위원 자격 및 제척·회피 확인</label>' +
       '      </div>' +
       '      <p class="hint">달력에서 날짜를 고르려면 먼저 아래 일정 칸(또는 라벨)을 눌러 대상을 고르세요. 날짜 칸을 직접 고쳐도 됩니다.</p>' +
       '    </div>' +
@@ -1804,6 +1965,24 @@
     var list = D.STAFF_GROUPS[group] || [];
     for (var i = 0; i < list.length; i++) if (list[i].name === job) return list[i].req;
     return '';
+  }
+  function staffReqFor(job, hireKind) {
+    var base = staffJobReq(S.staff.jobGroup, job);
+    if (hireKind !== 'substitute') return base;
+    var sub = (D.STAFF_SUBSTITUTE_REQ || {})[job];
+    if (sub) return sub;
+    return (base ? base + '\n' : '') + '※ 대체인력 자격요건: 일반 채용과 구분되는 별도 기준이 있을 수 있으므로 공정채용 지침 Ⅲ·Ⅳ·Ⅷ 및 [붙임1]의 대체인력 기준을 확인하세요.';
+  }
+  function renderStaffReqNote() {
+    var box = el('s-req-kind-note');
+    if (!box) return;
+    var s = S.staff;
+    if (s.hireKind === 'substitute') {
+      var sub = (D.STAFF_SUBSTITUTE_REQ || {})[s.job];
+      box.innerHTML = '<b>대체인력 자격요건 — 일반 채용과 구분</b><br>' + esc(sub || (s.job + ': 일반 채용 자격요건과 구분되는 별도 기준이 있을 수 있습니다. 공정채용 지침 Ⅲ·Ⅳ·Ⅷ 및 [붙임1] 확인')) + '<br><span class="muted">예: 초등돌봄전담사 대체인력은 자격증 소지자 우선(필수 아님) · 방과후학교지원가·전문상담사 등은 별도 기준</span>';
+    } else {
+      box.innerHTML = '<b>일반 채용 자격요건</b> — 지침 [붙임1] 직종별 자격요건을 적용했습니다. 기간제직종·특수운영직군은 직종별 사업계획에 따릅니다. 대체인력 채용으로 바꾸면 대체인력 기준으로 자동 전환됩니다.';
+    }
   }
 
   function renderStaffCalendar() {
@@ -1914,6 +2093,7 @@
     if (jobSel && opt.rebuildJobs) jobSel.innerHTML = staffJobOptionsHtml(s.jobGroup, s.job);
     var reqEl = el('s-req');
     if (reqEl && opt.setReq) reqEl.value = s.req;
+    renderStaffReqNote();
     /* 기관명을 바꾸면 접수처·근무장소 기본값 동기화(사용자가 직접 바꾼 경우 제외) */
     if (opt.syncOrg) {
       if (s.reception === opt.oldOrg + ' 행정실' || !s.reception) s.reception = (s.org || '') + ' 행정실';
@@ -1976,12 +2156,16 @@
       s.jobGroup = val;
       var list = D.STAFF_GROUPS[val] || [];
       s.job = list.length ? list[0].name : '';
-      s.req = list.length ? list[0].req : '';
+      s.req = list.length ? staffReqFor(s.job, s.hireKind) : '';
       opt.rebuildJobs = true; opt.setReq = true;
     } else if (field === 'job') {
       s.job = val;
-      var r = staffJobReq(s.jobGroup, val);
+      var r = staffReqFor(val, s.hireKind);
       if (r) { s.req = r; opt.setReq = true; }
+    } else if (field === 'hireKind') {
+      s.hireKind = val;
+      var r2 = staffReqFor(s.job, val);
+      if (r2) { s.req = r2; opt.setReq = true; }
     } else if (field === 'contractType') {
       s.contractType = val;
       if (val === '무기') s.sc.kind = '무기계약';
@@ -2032,6 +2216,7 @@
         if (!aObj) return;
         aObj[allowAttr] = allowAttr === 'amount' ? (tg.value === '' ? '' : num(tg.value)) : tg.value;
         renderStaffContractParts();
+        renderStaffFair();
         renderStaffPreview();
         return;
       }
@@ -2225,9 +2410,8 @@
   function staffContractDurationMonths() {
     var s = S.staff;
     if (!s.start || !s.end) return null;
-    var d = U.diffDays(s.start, s.end);
-    if (d == null || d < 0) return null;
-    return (d + 1) / 30.44;
+    /* 종료일 포함 달력상 개월 — 2027-01-01~06-30 = 정확히 6개월(수습기간 6개월 이상 판정) */
+    return U.calendarMonths(s.start, s.end);
   }
 
   /* 근로형태·근로시간 입력값에 따라 계약서 기본값을 자동 연동 */
@@ -2608,6 +2792,24 @@
   /* =====================================================================
      탭3 — 늘봄학교 외부강사 (위수탁 계약서·서류)
      ===================================================================== */
+  function defaultLaborState() {
+    var d = (D.NEULBOM && D.NEULBOM.laborIns) || {};
+    return {
+      gross: '', nonTaxable: '0',
+      empOn: true, sanOn: true, multiSchool: false,
+      expenseRate: d.expenseRate != null ? d.expenseRate : 19.3,
+      applyThreshold: d.applyThreshold != null ? d.applyThreshold : 800000,
+      baseMin: d.baseMin != null ? d.baseMin : 1330000,
+      baseMax: d.baseMax != null ? d.baseMax : 40572500,
+      empOrgRate: d.empOrgRate != null ? d.empOrgRate : 0.8,
+      empSelfRate: d.empSelfRate != null ? d.empSelfRate : 0.8,
+      sanOrgRate: d.sanOrgRate != null ? d.sanOrgRate : 0.33,
+      sanSelfRate: d.sanSelfRate != null ? d.sanSelfRate : 0.33,
+      incomeTaxRate: d.incomeTaxRate != null ? d.incomeTaxRate : 3,
+      localTaxRate: d.localTaxRate != null ? d.localTaxRate : 10
+    };
+  }
+
   function defaultNeulbom() {
     return {
       kind: 'personal',
@@ -2615,16 +2817,63 @@
       program: '', grade: '', place: '',
       days: '', time: '',
       start: '2027-03-03', end: '2028-02-15',
+      opStart: '2027-03-03', opEnd: '2028-02-15', dropPay: 'prorate', dropPayNote: '',
       sessions: '', hours: '', perWeek: '', minutes: '90',
       payMode: 'hour', rate: 40000, students: '',
       tName: '', tBirth: '', tAddr: '', tPhone: '', bank: '', account: '',
       cName: '', cCeo: '', cBizNo: '', cAddr: '', cPhone: '',
       signDate: TODAY, special: '', minStudents: '8', subDays: '15',
-      checklist: {}, docView: 'contract'
+      checklist: {}, docView: 'contract',
+      labor: defaultLaborState()
     };
   }
 
   function nbf(n, k) { return n == null ? '' : n; }
+
+  function schoolBasisBadge() {
+    return '<span class="nb-school-badge">' + esc((D.NEULBOM && D.NEULBOM.schoolBadge) || '만천초 기준(학교별 상이 가능)') + '</span>';
+  }
+
+  function neulbomLaborCardHtml() {
+    var l = (S.neulbom && S.neulbom.labor) || defaultLaborState();
+    function cfgField(label, key, step, unit) {
+      return '<label class="field opt"><span>' + label + (unit ? ' (' + unit + ')' : '') + '</span>' +
+        '<input type="number" min="0" step="' + step + '" data-nbli-cfg="' + key + '" value="' + esc(String(l[key] == null ? '' : l[key])) + '"></label>';
+    }
+    return '' +
+      '<div class="card" id="nb-labor-card">' +
+      '  <h2><span class="step-no">💸</span>노무제공자(특수고용) 고용·산재보험 간이 계산기 <small class="muted">(최신 고용노동부 고시 기준 · 월별 지급 기준)</small></h2>' +
+      '  <p class="hint"><b>개인 위탁강사(노무제공자)</b>의 <b>월 강사비(세전 지급총액)</b>를 넣으면 필요경비(19.3%)를 뺀 <b>월보수액</b>과 <b>노무제공자 고용보험</b>(총 1.6% — 기관 0.8%·개인 0.8%), <b>산재보험</b>(직종 0.6% + 출퇴근 0.06% = 총 0.66% — 기관 0.33%·개인 0.33%), 사업소득 원천징수(3.3%)를 <b>월별 지급 기준</b>으로 함께 계산합니다. 각 항목은 <b>10원 미만 절사</b>이며, 요율은 고시가 바뀌면 아래 <b>[요율 설정]</b>에서 바로 수정할 수 있습니다. 업체(기관) 위수탁은 개인강사 3.3% 원천징수 및 특수고용 고용·산재보험 공제 대상이 아닙니다.</p>' +
+      '  <div class="form-grid cols-2">' +
+      '    <label class="field req"><span>월 강사비 (세전 지급총액, 원)</span><input type="number" id="nb-li-gross" data-nbli="gross" min="0" step="1000" value="' + esc(String(l.gross == null ? '' : l.gross)) + '" placeholder="예: 1000000"></label>' +
+      '    <label class="field opt"><span>비과세액 (원)</span><input type="number" id="nb-li-nontax" data-nbli="nonTaxable" min="0" step="1000" value="' + esc(String(l.nonTaxable == null ? '' : l.nonTaxable)) + '"></label>' +
+      '  </div>' +
+      '  <div class="row-inline checks">' +
+      '    <label class="check"><input type="checkbox" id="nb-li-emp-on" data-nbli="empOn"' + (l.empOn ? ' checked' : '') + '> 고용보험 적용</label>' +
+      '    <label class="check"><input type="checkbox" id="nb-li-san-on" data-nbli="sanOn"' + (l.sanOn ? ' checked' : '') + '> 산재보험 적용</label>' +
+      '    <label class="check"><input type="checkbox" id="nb-li-multi" data-nbli="multiSchool"' + (l.multiSchool ? ' checked' : '') + '> 타교 합산 월보수 80만원 이상 예외</label>' +
+      '  </div>' +
+      '  <p class="hint">타교 합산 예외 — 이 학교 지급액이 80만원 미만이어도 타교와 합산해 월보수 80만원 이상이면 고용보험을 적용합니다.</p>' +
+      '  <div class="table-tools"><button type="button" class="btn sm" id="nb-li-fill">계약의 월 평균 강사료 넣기</button><span class="muted">위 1단계 계약의 예상 총 강사료를 계약 개월 수로 나눈 월 평균을 넣습니다.</span></div>' +
+      '  <div id="nb-li-result"></div>' +
+      '  <details class="salary-details" id="nb-li-settings"><summary>⚙ 요율 설정 (필요경비율 · 기준보수 · 요율 — 고시 변경 시 수정)</summary>' +
+      '    <div class="form-grid cols-4">' +
+             cfgField('필요경비율', 'expenseRate', '0.1', '%') +
+             cfgField('고용보험 적용 기준 월보수액', 'applyThreshold', '10000', '원') +
+             cfgField('고용보험 기준보수 하한', 'baseMin', '10000', '원') +
+             cfgField('고용보험 기준보수 상한', 'baseMax', '10000', '원') +
+             cfgField('고용보험 기관 부담률', 'empOrgRate', '0.01', '%') +
+             cfgField('고용보험 개인 부담률', 'empSelfRate', '0.01', '%') +
+             cfgField('산재보험 기관 부담률', 'sanOrgRate', '0.01', '%') +
+             cfgField('산재보험 개인 부담률', 'sanSelfRate', '0.01', '%') +
+             cfgField('사업소득 소득세율', 'incomeTaxRate', '0.1', '%') +
+             cfgField('지방소득세율 (소득세의 %)', 'localTaxRate', '1', '') +
+      '    </div>' +
+      '    <div class="btn-row"><button type="button" class="btn sm" id="nb-li-reset">기본값(최신 고시 기준)으로 되돌리기</button></div>' +
+      '  </details>' +
+      '  <p class="hint" id="nb-li-note">근거: 고용보험법상 노무제공자(특수고용) 적용 — 월보수액 = 과세 강사료 × 80.7%(필요경비율 19.3%, 각 항목 10원 미만 절사, 월보수액 원값 계산 후 절사). 고용보험은 월보수액 80만원 미만 적용 제외이며 80만원~1,330,000원 미만은 기준보수 하한 1,330,000원(상한 40,572,500원)을 적용합니다. 산재보험은 방과후학교 강사 직종 0.6% + 출퇴근 0.06% = 총 0.66%로 연령·보수 하한이 없습니다. 업체(기관) 위수탁은 참고용입니다.</p>' +
+      '</div>';
+  }
 
   function neulbomShellHtml() {
     var n = S.neulbom;
@@ -2655,6 +2904,8 @@
       '    <label class="field req span-2"><span>지도 시간</span><input type="text" data-nbf="time" value="' + esc(nbf(n.time)) + '" placeholder="예: 14:00~15:30"></label>' +
       '    <label class="field req"><span>계약 시작일</span><input type="date" data-nbf="start" value="' + esc(nbf(n.start)) + '"></label>' +
       '    <label class="field req"><span>계약 종료일</span><input type="date" data-nbf="end" value="' + esc(nbf(n.end)) + '"></label>' +
+      '    <label class="field opt"><span>프로그램 운영 시작일 <small class="muted">(별책 서식 85 — 계약기간과 구분)</small></span><input type="date" data-nbf="opStart" value="' + esc(nbf(n.opStart)) + '"></label>' +
+      '    <label class="field opt"><span>프로그램 운영 종료일</span><input type="date" data-nbf="opEnd" value="' + esc(nbf(n.opEnd)) + '"></label>' +
       '    <label class="field req"><span>계약 작성일자</span><input type="date" data-nbf="signDate" value="' + esc(nbf(n.signDate)) + '"></label>' +
       '    <label class="field opt"><span>폐강 기준 인원 (명)</span><input type="number" min="1" step="1" data-nbf="minStudents" value="' + esc(nbf(n.minStudents)) + '"></label>' +
       '    <label class="field req"><span>총 회차 (회)</span><input type="number" min="0" step="1" data-nbf="sessions" value="' + esc(nbf(n.sessions)) + '" placeholder="예: 20"></label>' +
@@ -2666,9 +2917,16 @@
       '      <option value="student"' + optSelected('student', n.payMode) + '>1인당 (단가 × 수강인원 × 회차)</option>' +
       '      <option value="month"' + optSelected('month', n.payMode) + '>월정액 (단가 × 계약 개월)</option>' +
       '    </select></label>' +
-      '    <label class="field req"><span>강사료 단가 (원 · 시간당 최대 40,000)</span><input type="number" min="0" step="1000" data-nbf="rate" value="' + esc(nbf(n.rate)) + '" placeholder="예: 40000"></label>' +
+      '    <label class="field req"><span>강사료 단가 (원 · 시간당 최대 40,000) <span class="nb-school-badge">만천초 기준(학교별 상이 가능)</span></span><input type="number" min="0" step="1000" data-nbf="rate" value="' + esc(nbf(n.rate)) + '" placeholder="예: 40000"></label>' +
       '    <label class="field opt"><span>수강 인원 (1인당 모드)</span><input type="number" min="0" step="1" data-nbf="students" value="' + esc(nbf(n.students)) + '" placeholder="예: 15"></label>' +
       '    <label class="field opt"><span>대체강사 운용 한도 (일)</span><input type="number" min="0" step="1" data-nbf="subDays" value="' + esc(nbf(n.subDays)) + '"></label>' +
+      '    <label class="field opt"><span>수강생 중도 포기 시 강사료 지급</span><select data-nbf="dropPay">' +
+      '      <option value="prorate"' + optSelected('prorate', n.dropPay) + '>운영 회차 기준 일할 계산하여 지급</option>' +
+      '      <option value="full"' + optSelected('full', n.dropPay) + '>계약 강사료 전액 지급</option>' +
+      '      <option value="none"' + optSelected('none', n.dropPay) + '>지급하지 않음(폐강·협의)</option>' +
+      '      <option value="note"' + optSelected('note', n.dropPay) + '>직접 기재</option>' +
+      '    </select></label>' +
+      '    <label class="field opt span-3"><span>중도 포기 시 지급방법 직접 기재 (위에서 「직접 기재」 선택 시·메모)</span><input type="text" data-nbf="dropPayNote" value="' + esc(nbf(n.dropPayNote)) + '" placeholder="예: 중도 포기 시점까지 운영한 회차를 기준으로 일할 계산"></label>' +
       '    <label class="field opt span-4"><span>특약사항 (계약서에 그대로 반영 · 선택)</span><textarea rows="2" data-nbf="special" placeholder="예: 방학 중 운영 없음, 재료비는 수강생 부담">' + esc(nbf(n.special)) + '</textarea></label>' +
       '  </div>' +
       '  <div class="banner info" id="nb-kind-note"></div>' +
@@ -2676,6 +2934,7 @@
       '  <p class="hint" id="nb-tax-note"></p>' +
       '  <div id="nb-fee-note"></div>' +
       '</div>' +
+      neulbomLaborCardHtml() +
 
       '<div class="card">' +
       '  <h2><span class="step-no">2</span>위탁 강사 정보 <small class="muted">(저장 안 함 · 주민등록번호 입력칸 없음)</small></h2>' +
@@ -2757,31 +3016,39 @@
     lastNeulbomCalc = c;
     var note = el('nb-kind-note');
     if (note) {
-      if (c.isPersonal) note.innerHTML = '<b>개인 위탁강사</b> — 학교장과 강사가 1:1로 <b>늘봄학교 프로그램 위수탁 계약서(개인위탁, 서식 85)</b>를 체결합니다. 강사료는 <b>사업소득 3.3%</b>(소득세 3% + 지방소득세 소득세의 10%)를 원천징수한 뒤 지급합니다.';
-      else note.innerHTML = '<b>업체(기관) 위수탁</b> — 지방계약법에 따른 <b>용역 표준 계약서(서식 113)</b> 방식이며, 강사료는 일반적으로 <b>부가가치세 과세(세금계산서 발행)</b> 대상으로 3.3% 사업소득 원천징수 대상이 아닙니다. 아래 3.3% 계산은 참고용입니다.';
+      if (c.isPersonal) note.innerHTML = '<b>개인 위탁강사</b> — 학교장과 강사가 1:1로 <b>늘봄학교 프로그램 위수탁 계약서(개인위탁, 서식 85)</b>를 체결합니다. 강사료는 <b>사업소득 3.3%</b>(소득세 3% + 지방소득세 소득세의 10%)를 원천징수한 뒤 지급하며, 노무제공자(특수고용)로서 <b>고용보험</b>(월보수액 80만원 이상, 기관·개인 각 0.8%)과 <b>산재보험</b>(방과후학교 강사, 기관·개인 각 0.33%)이 적용됩니다. <b>월별 지급 기준</b>이며, 아래 <b>노무제공자 고용·산재보험 간이 계산기</b>에서 월별 부담을 확인하세요.';
+      else note.innerHTML = '<b>업체(기관) 위수탁</b> — 지방계약법에 따른 <b>용역 표준 계약서(서식 113)</b> 방식이며, <b>개인강사 사업소득 3.3% 원천징수 및 특수고용 고용·산재보험 공제 대상이 아닙니다</b>(부가가치세 별도 · 세금계산서 등 계약 대가 지급 방식). 아래의 개인강사 계산표·간이 계산기는 개인 위탁 선택 시에만 적용됩니다.';
     }
     var sum = el('nb-summary');
     if (sum) {
-      sum.innerHTML = '<div class="summary-cards">' +
-        '<div class="sum-card pay"><span>예상 총 강사료</span><strong id="nb-gross">' + commaJs(c.gross) + '원</strong><small>' + esc(c.payModeLabel + ' ' + commaJs(c.rate) + '원' + (c.months ? ' · 약 ' + c.months + '개월' : '')) + '</small></div>' +
-        '<div class="sum-card deduct"><span>원천징수 3.3% (소득세 3% + 지방소득세)</span><strong id="nb-tax">' + commaJs(c.totalTax) + '원</strong><small>소득세 ' + commaJs(c.incomeTax) + '원 + 지방소득세 ' + commaJs(c.localTax) + '원 (10원 미만 절사)</small></div>' +
-        '<div class="sum-card net"><span>실지급액</span><strong id="nb-net">' + commaJs(c.net) + '원</strong><small>예상 총 강사료 − 원천징수 합계 · ' + (c.totalDays || 0) + '일 · 총 ' + c.sessions + '회 / ' + commaJs(c.hours) + '시간</small></div>' +
-        '</div>';
+      if (c.isPersonal) {
+        sum.innerHTML = '<div class="summary-cards">' +
+          '<div class="sum-card pay"><span>예상 총 강사료</span><strong id="nb-gross">' + commaJs(c.gross) + '원</strong><small>' + esc(c.payModeLabel + ' ' + commaJs(c.rate) + '원' + (c.months ? ' · ' + c.months + '개월' : '')) + '</small></div>' +
+          '<div class="sum-card deduct"><span>원천징수 3.3% (소득세 3% + 지방소득세 · 월별 지급 기준)</span><strong id="nb-tax">' + commaJs(c.totalTax) + '원</strong><small>소득세 ' + commaJs(c.incomeTax) + '원 + 지방소득세 ' + commaJs(c.localTax) + '원 (10원 미만 절사)</small></div>' +
+          '<div class="sum-card net"><span>실지급액</span><strong id="nb-net">' + commaJs(c.net) + '원</strong><small>예상 총 강사료 − 원천징수 합계 · ' + (c.totalDays || 0) + '일 · 총 ' + c.sessions + '회 / ' + commaJs(c.hours) + '시간</small></div>' +
+          '</div>';
+      } else {
+        sum.innerHTML = '<div class="summary-cards">' +
+          '<div class="sum-card pay"><span>예상 계약금액 (부가가치세 별도)</span><strong id="nb-gross">' + commaJs(c.gross) + '원</strong><small>' + esc(c.payModeLabel + ' ' + commaJs(c.rate) + '원' + (c.months ? ' · ' + c.months + '개월' : '')) + ' · 세금계산서 발행</small></div>' +
+          '<div class="sum-card deduct"><span>3.3% 원천징수 · 고용·산재보험</span><strong id="nb-tax">해당 없음</strong><small>업체(기관) 위탁은 개인강사 3.3% 원천징수·특수고용 고용·산재보험 공제 대상 아님</small></div>' +
+          '<div class="sum-card net"><span>지급액 (계약 대가)</span><strong id="nb-net">' + commaJs(c.net) + '원</strong><small>계약 대가 지급(세금계산서 등 · 부가가치세 별도) · ' + (c.totalDays || 0) + '일 · 총 ' + c.sessions + '회 / ' + commaJs(c.hours) + '시간</small></div>' +
+          '</div>';
+      }
     }
     var feeNote = el('nb-fee-note');
     if (feeNote) {
       var warns = [];
-      if (c.rate > (c.rateCap || 40000)) warns.push('시간당 강사료 단가 ' + commaJs(c.rate) + '원이 상한 40,000원을 초과합니다 — 시간당 강사료 최대 40,000원을 초과할 수 없습니다(2027 운영 계획 Ⅶ.1.다).');
-      if (c.students > (c.maxStudents || 20)) warns.push('수강 인원이 ' + c.students + '명입니다 — 강좌별 최대 수강 인원은 20명 이내입니다.');
-      if (c.students > 0 && c.students < (c.minOpen || 8)) warns.push('수강 인원이 ' + c.students + '명입니다 — 반별 수강 신청 인원이 8명 미만이면 폐강 조건에 해당합니다(강사가 운영을 원할 경우 가능하나 학생 1인당 강사료 40,000원 초과 불가).');
+      if (c.rate > (c.rateCap || 40000)) warns.push('시간당 강사료 단가 ' + commaJs(c.rate) + '원이 상한 40,000원을 초과합니다 — 시간당 강사료 최대 40,000원을 초과할 수 없습니다(만천초 기준 — 학교별 상이 가능, 2027 운영 계획 Ⅶ.1.다).');
+      if (c.students > (c.maxStudents || 20)) warns.push('수강 인원이 ' + c.students + '명입니다 — 강좌별 최대 수강 인원은 20명 이내입니다(만천초 기준 — 학교별 상이 가능).');
+      if (c.students > 0 && c.students < (c.minOpen || 8)) warns.push('수강 인원이 ' + c.students + '명입니다 — 반별 수강 신청 인원이 8명 미만이면 폐강 조건에 해당합니다(만천초 기준 — 학교별 상이 가능; 강사가 운영을 원할 경우 가능하나 학생 1인당 강사료 40,000원 초과 불가).');
       feeNote.innerHTML = (warns.length ? '<div class="banner warn"><b>확인 필요:</b> ' + esc(warns.join(' ')) + '</div>' : '') +
-        '<div class="banner info"><b>수용비·수강료 기준:</b> 수용비 ' + commaJs(c.feePerStudent || 900) + '원(강사료의 5% 이내, 수강 학생 1인당 부담) · 수강료 = 강사료 + 도서구입비 + 재료구입비 + 수용비 · ' + esc(D.NEULBOM.feeNote) + ' 폐강 기준: 반별 8명 미만, 최대 수강 인원 20명 이내.</div>';
+        '<div class="banner info" id="nb-fee-basis"><b>수용비·수강료 기준</b> ' + schoolBasisBadge() + ' : 수용비 ' + commaJs(c.feePerStudent || 900) + '원(강사료의 5% 이내, 수강 학생 1인당 부담) · 수강료 = 강사료 + 도서구입비 + 재료구입비 + 수용비 · ' + esc(D.NEULBOM.feeNote) + ' 폐강 기준: 반별 8명 미만, 최대 수강 인원 20명 이내 ' + schoolBasisBadge() + '</div>';
     }
     var taxNote = el('nb-tax-note');
     if (taxNote) {
       taxNote.innerHTML = c.isPersonal
-        ? '계산식: 소득세 = 예상 총 강사료 × 3%(10원 미만 절사), 지방소득세 = 소득세 × 10%(10원 미만 절사). ' + (c.gross ? '산출 내역 — ' + esc(c.breakdown) : '단가·시수(또는 인원·회차)를 입력하면 자동 계산됩니다.')
-        : '업체(기관) 위탁은 세금계산서(부가가치세 별도)로 정산하는 경우가 일반적입니다. ' + (c.gross ? '산출 내역 — ' + esc(c.breakdown) : '단가·시수(또는 인원·회차)를 입력하면 참고 금액을 계산합니다.');
+        ? '계산식: 소득세 = 과세 강사료 × 3%(10원 미만 절사), 지방소득세 = 소득세 × 10%(10원 미만 절사). ' + (c.gross ? '산출 내역 — ' + esc(c.breakdown) : '단가·시수(또는 인원·회차)를 입력하면 자동 계산됩니다.') + ' ※ 강사료 원천징수·노무제공자 고용·산재보험은 <b>월별 지급 기준</b>입니다. 월별 부담은 아래 <b>노무제공자 고용·산재보험 간이 계산기</b>에서 확인하세요.'
+        : '업체(기관) 위탁은 세금계산서(부가가치세 별도) 등 계약 대가 지급 방식으로, 개인강사 3.3% 원천징수·특수고용 고용·산재보험 공제 대상이 아닙니다. ' + (c.gross ? '산출 내역 — ' + esc(c.breakdown) : '단가·시수(또는 인원·회차)를 입력하면 참고 금액을 계산합니다.');
     }
     var cs = el('nb-check-status');
     if (cs) {
@@ -2799,10 +3066,91 @@
     var pbox = el('nb-personal-box'), cbox = el('nb-company-box');
     if (pbox) pbox.classList.toggle('hidden', !c.isPersonal);
     if (cbox) cbox.classList.toggle('hidden', c.isPersonal);
+    renderNeulbomLabor();
     renderNeulbomPreview();
   }
   var lastNeulbomCalc = null;
+  var lastLaborCalc = null;
   var lastNeulbomModels = { contract: [], pledge: [], pledgeParts: [], pay: [], notice: [], eval: [] };
+
+  /* 탭3 — 노무제공자(특수고용) 고용·산재보험 간이 계산 결과 렌더 */
+  function renderNeulbomLabor() {
+    var box = el('nb-li-result');
+    if (!box) return;
+    var n = S.neulbom;
+    if (!n.labor) n.labor = defaultLaborState();
+    /* 업체(기관) 위수탁은 개인강사 3.3% 원천징수·특수고용 고용·산재보험 공제 대상이 아니다 */
+    if (n.kind === 'company') {
+      box.innerHTML = '<div class="banner info" id="nb-li-company-note"><b>업체(기관) 위수탁 — 해당 없음:</b> 개인강사 사업소득 3.3% 원천징수 및 노무제공자(특수고용) 고용보험·산재보험 공제 대상이 아닙니다. 부가가치세 별도·세금계산서 등 계약 대가 지급 방식으로 정산합니다.</div>';
+      lastLaborCalc = null;
+      return;
+    }
+    var l = n.labor;
+    var c = DOC.laborInsCalc({
+      gross: l.gross, nonTaxable: l.nonTaxable,
+      empOn: !!l.empOn, sanOn: !!l.sanOn, multiSchool: !!l.multiSchool,
+      expenseRate: l.expenseRate, applyThreshold: l.applyThreshold, baseMin: l.baseMin, baseMax: l.baseMax,
+      empOrgRate: l.empOrgRate, empSelfRate: l.empSelfRate,
+      sanOrgRate: l.sanOrgRate, sanSelfRate: l.sanSelfRate,
+      incomeTaxRate: l.incomeTaxRate, localTaxRate: l.localTaxRate
+    });
+    lastLaborCalc = c;
+    var monthlyTxt = commaJs(c.monthlyPay) + '원';
+    var empStatus;
+    if (!c.empOn) empStatus = '고용보험 적용 해제(체크 해제)';
+    else if (c.empEligible) {
+      if (c.multiSchool && c.monthlyPay < c.applyThreshold) empStatus = '타교 합산 80만원 이상 예외 적용 — 기준보수 ' + commaJs(c.empBase) + '원';
+      else if (c.empBaseAdjusted === 'lower') empStatus = '월보수액 ' + monthlyTxt + ' — 80만원 이상, 기준보수 하한 ' + commaJs(c.baseMin) + '원 적용';
+      else if (c.empBaseAdjusted === 'upper') empStatus = '월보수액 ' + monthlyTxt + ' — 기준보수 상한 ' + commaJs(c.baseMax) + '원 적용';
+      else empStatus = '월보수액 기준보수 ' + commaJs(c.empBase) + '원 적용';
+    } else {
+      empStatus = '월보수액 ' + monthlyTxt + ' < 적용 기준 ' + commaJs(c.applyThreshold) + '원 — 적용 제외';
+    }
+    var sanStatus = c.sanOn ? '월보수액 × ' + c.sanOrgRate + '% (연령·보수 하한 없음)' : '산재보험 적용 해제(체크 해제)';
+    var empRows = c.empEligible
+      ? '기준보수 ' + commaJs(c.empBase) + '원 × ' + c.empOrgRate + '%'
+      : (c.empOn ? '적용 제외(월보수액 80만원 미만)' : '적용 해제');
+    var sanRows = c.sanOn ? '월보수액 ' + monthlyTxt + ' × ' + c.sanOrgRate + '%' : '적용 해제';
+    var html = '' +
+      '<div class="summary-cards">' +
+      '  <div class="sum-card pay"><span>월 강사비 (세전 지급총액)</span><strong>' + commaJs(c.gross) + '원</strong><small>비과세 ' + commaJs(c.nonTaxable) + '원 · 과세 강사료 ' + commaJs(c.taxable) + '원</small></div>' +
+      '  <div class="sum-card deduct"><span>기관(학교) 부담 합계</span><strong>' + commaJs(c.orgTotal) + '원</strong><small>고용보험 ' + commaJs(c.empOrg) + '원 + 산재보험 ' + commaJs(c.sanOrg) + '원</small></div>' +
+      '  <div class="sum-card net"><span>강사 실수령액</span><strong>' + commaJs(c.net) + '원</strong><small>강사비 − 개인 공제 합계 ' + commaJs(c.selfTotal) + '원</small></div>' +
+      '</div>' +
+      '<div class="table-scroll"><table class="grid-table" id="nb-li-table"><thead><tr><th>구분</th><th>항목</th><th>산출 기준</th><th class="num">금액</th></tr></thead><tbody>' +
+      '<tr><td>월 강사비</td><td>강사비(세전 지급총액)</td><td>입력값</td><td class="num" id="nb-li-gross-cell">' + commaJs(c.gross) + '원</td></tr>' +
+      '<tr><td></td><td>비과세 / 과세 강사료</td><td>비과세 ' + commaJs(c.nonTaxable) + '원 제외</td><td class="num" id="nb-li-taxable">' + commaJs(c.taxable) + '원</td></tr>' +
+      '<tr><td rowspan="7">노무제공자 보험</td><td>월 보수액</td><td>과세 강사료 × ' + (Math.round((100 - c.expenseRate) * 100) / 100) + '% (필요경비율 ' + c.expenseRate + '%, 10원 미만 절사)</td><td class="num" id="nb-li-monthly">' + monthlyTxt + '</td></tr>' +
+      '<tr><td>고용보험 기준보수</td><td>' + esc(empStatus) + '</td><td class="num" id="nb-li-emp-base">' + (c.empEligible ? commaJs(c.empBase) + '원' : '0원') + '</td></tr>' +
+      '<tr><td>고용보험 — 기관(학교) 부담</td><td>' + esc(empRows) + ' · ' + c.empOrgRate + '%</td><td class="num" id="nb-li-emp-org">' + commaJs(c.empOrg) + '원</td></tr>' +
+      '<tr><td>고용보험 — 개인(강사) 부담</td><td>' + esc(empRows) + ' · ' + c.empSelfRate + '%</td><td class="num" id="nb-li-emp-self">' + commaJs(c.empSelf) + '원</td></tr>' +
+      '<tr><td>산재보험 — 기관(학교) 부담</td><td>' + esc(sanStatus) + '</td><td class="num" id="nb-li-san-org">' + commaJs(c.sanOrg) + '원</td></tr>' +
+      '<tr><td>산재보험 — 개인(강사) 부담</td><td>' + esc(sanStatus) + '</td><td class="num" id="nb-li-san-self">' + commaJs(c.sanSelf) + '원</td></tr>' +
+      '<tr class="sum-row"><td>기관부담 합계</td><td>고용보험 + 산재보험 (기관 부담)</td><td class="num" id="nb-li-org-total">' + commaJs(c.orgTotal) + '원</td></tr>' +
+      '<tr><td rowspan="5">원천징수 · 정산</td><td>소득세</td><td>과세 강사료 × ' + c.incomeRate + '% (10원 미만 절사)</td><td class="num" id="nb-li-income-tax">' + commaJs(c.incomeTax) + '원</td></tr>' +
+      '<tr><td>지방소득세</td><td>소득세 × ' + c.localRate + '%</td><td class="num" id="nb-li-local-tax">' + commaJs(c.localTax) + '원</td></tr>' +
+      '<tr class="sum-row"><td>개인 공제 합계</td><td>소득세 + 지방소득세 + 고용보험 개인 + 산재보험 개인</td><td class="num" id="nb-li-self-total">' + commaJs(c.selfTotal) + '원</td></tr>' +
+      '<tr class="sum-row"><td>강사 실수령액</td><td>강사비 − 개인 공제 합계</td><td class="num" id="nb-li-net">' + commaJs(c.net) + '원</td></tr>' +
+      '<tr class="sum-row"><td>학교 총 소요액</td><td>강사비 + 기관부담 합계</td><td class="num" id="nb-li-school-total">' + commaJs(c.schoolTotal) + '원</td></tr>' +
+      '</tbody></table></div>';
+    if (c.empOn && !c.empEligible) {
+      html += '<div class="banner info" id="nb-li-emp-excluded">월보수액 ' + monthlyTxt + '이 적용 기준 ' + commaJs(c.applyThreshold) + '원 미만으로 <b>고용보험은 적용 제외</b>입니다. 타교와 합산해 80만원 이상이면 위 <b>[타교 합산 월보수 80만원 이상]</b>을 체크하세요.</div>';
+    }
+    box.innerHTML = html;
+  }
+
+  function nbSyncLaborInputs() {
+    var l = (S.neulbom && S.neulbom.labor) || {};
+    qsa('#tab-neulbom [data-nbli]').forEach(function (inp) {
+      var f = inp.getAttribute('data-nbli');
+      if (inp.type === 'checkbox') inp.checked = !!l[f];
+      else inp.value = (l[f] == null ? '' : String(l[f]));
+    });
+    qsa('#tab-neulbom [data-nbli-cfg]').forEach(function (inp) {
+      var f = inp.getAttribute('data-nbli-cfg');
+      inp.value = (l[f] == null ? '' : String(l[f]));
+    });
+  }
 
   /* =====================================================================
      탭3 — 엑셀 일괄 등록 · 전체 서류 출력
@@ -2885,6 +3233,7 @@
     n.time = row.time || '';
     n.start = row.start || base.start || n.start;
     n.end = row.end || base.end || n.end;
+    n.opStart = n.start; n.opEnd = n.end;
     n.sessions = row.sessions || '';
     n.hours = row.hours || '';
     n.payMode = row.payMode || 'hour';
@@ -2950,7 +3299,7 @@
         '<td><b>' + esc(inf.name || '(없음)') + '</b></td>' +
         '<td>' + esc(row.grade || '-') + '</td>' +
         '<td class="num">' + commaJs(c.gross) + '원</td>' +
-        '<td class="num">' + commaJs(c.totalTax) + '원</td>' +
+        '<td class="num">' + (row.kind === 'company' ? '비공제' : commaJs(c.totalTax) + '원') + '</td>' +
         '<td class="num">' + commaJs(c.net) + '원</td>' +
         '<td class="nb-warn-cell">' + badges + '</td>' +
         '</tr>';
@@ -3036,6 +3385,7 @@
       var id = inp.getAttribute('data-nbc');
       inp.checked = !!(n.checklist && n.checklist[id]);
     });
+    nbSyncLaborInputs();
   }
 
   function nbBatchLoadRow(i) {
@@ -3044,6 +3394,7 @@
     var n = nbBatchRowInput(row);
     n.checklist = S.neulbom.checklist || {};
     n.docView = S.neulbom.docView || 'contract';
+    n.labor = S.neulbom.labor || defaultLaborState();
     S.neulbom = n;
     NB_BATCH.loadedIdx = i;
     nbSyncFormInputs();
@@ -3172,6 +3523,22 @@
     renderNeulbomSummary();
   }
 
+  function neulbomLaborChange(field, val) {
+    var n = S.neulbom;
+    if (!n.labor) n.labor = defaultLaborState();
+    if (field === 'empOn' || field === 'sanOn' || field === 'multiSchool') n.labor[field] = !!val;
+    else if (field === 'gross' || field === 'nonTaxable') n.labor[field] = (val === '' || val == null) ? '' : Number(val);
+    else n.labor[field] = (val === '' || val == null) ? 0 : Number(val);
+    renderNeulbomLabor();
+  }
+
+  function neulbomLaborCfgChange(field, val) {
+    var n = S.neulbom;
+    if (!n.labor) n.labor = defaultLaborState();
+    n.labor[field] = (val === '' || val == null) ? 0 : Number(val);
+    renderNeulbomLabor();
+  }
+
   function neulbomCheckChange(id, val) {
     var n = S.neulbom;
     if (!n.checklist) n.checklist = {};
@@ -3194,6 +3561,10 @@
       if (rc != null && rc !== '') { NB_BATCH.sel[+rc] = !!tg.checked; nbBatchRender(); return; }
       var of = tg.getAttribute && tg.getAttribute('data-nb-out');
       if (of) { NB_BATCH.out[of] = !!tg.checked; return; }
+      var lbf = tg.getAttribute && tg.getAttribute('data-nbli');
+      if (lbf) { neulbomLaborChange(lbf, readInput(tg)); return; }
+      var lbc = tg.getAttribute && tg.getAttribute('data-nbli-cfg');
+      if (lbc) { neulbomLaborCfgChange(lbc, readInput(tg)); return; }
       var f = tg.getAttribute && tg.getAttribute('data-nbf');
       if (f) { neulbomFieldChange(f, readInput(tg)); return; }
       var ck = tg.getAttribute && tg.getAttribute('data-nbc');
@@ -3201,6 +3572,10 @@
     });
     panel.addEventListener('input', function (ev) {
       var tg = ev.target;
+      var lbf = tg.getAttribute && tg.getAttribute('data-nbli');
+      if (lbf) { if (tg.type !== 'checkbox') neulbomLaborChange(lbf, tg.value); return; }
+      var lbc = tg.getAttribute && tg.getAttribute('data-nbli-cfg');
+      if (lbc) { neulbomLaborCfgChange(lbc, tg.value); return; }
       var f = tg.getAttribute && tg.getAttribute('data-nbf');
       if (!f) return;
       if (tg.type === 'checkbox' || tg.tagName === 'SELECT' || tg.type === 'date' || tg.type === 'number') return;
@@ -3239,6 +3614,32 @@
         case 'nb-batch-template': nbBatchTemplateDownload(); break;
         case 'nb-batch-clear': nbBatchClear(); break;
         case 'nb-batch-print': nbBatchPrint(); break;
+        case 'nb-li-fill': {
+          var cc = DOC.neulbomCalc(n);
+          if (!cc.gross) { toast('1단계에서 강사료 단가·시수(또는 수강인원·회차)를 먼저 입력하세요.', 'err'); break; }
+          var mo = Math.max(1, cc.months || 1);
+          var avg = Math.round(cc.gross / mo);
+          if (!n.labor) n.labor = defaultLaborState();
+          n.labor.gross = avg;
+          var gi = el('nb-li-gross'); if (gi) gi.value = String(avg);
+          renderNeulbomLabor();
+          toast('계약 예상 총 강사료 ' + commaJs(cc.gross) + '원 ÷ 약 ' + mo + '개월 = 월 평균 ' + commaJs(avg) + '원을 넣었습니다.');
+          break;
+        }
+        case 'nb-li-reset': {
+          var keep = n.labor || {};
+          var d = defaultLaborState();
+          d.gross = keep.gross == null ? '' : keep.gross;
+          d.nonTaxable = keep.nonTaxable == null ? '0' : keep.nonTaxable;
+          d.empOn = keep.empOn !== false;
+          d.sanOn = keep.sanOn !== false;
+          d.multiSchool = !!keep.multiSchool;
+          n.labor = d;
+          nbSyncLaborInputs();
+          renderNeulbomLabor();
+          toast('요율을 최신 고시 기준 기본값으로 되돌렸습니다.');
+          break;
+        }
         case 'nb-batch-hwpx': nbBatchZip('hwpx'); break;
         case 'nb-batch-docx': nbBatchZip('docx'); break;
         case 'nb-batch-xlsx': nbBatchSummaryXlsx(); break;
@@ -3296,12 +3697,14 @@
       '<div class="summary-cards">' +
       '  <div class="sum-card pay"><span>공정수당 예상</span><strong id="sf-allow">' + (f.allowanceEligible ? commaJs(f.allowanceAmount) + '원' : '대상 아님') + '</strong><small>' + esc(f.allowanceEligible ? f.allowanceBracket : f.allowanceReason) + '</small></div>' +
       '  <div class="sum-card deduct"><span>2027년 적정임금 (월, ' + (f.monthlyHours ? commaJs(f.monthlyHours) + '시간' : '-') + ')</span><strong id="sf-adequate">' + (f.adequateApplicable && f.monthlyHours ? commaJs(f.adequateMonthly) + '원' : '해당 없음') + '</strong><small>시급 12,626원(최저임금 10,700원 × 118%) × 월 임금 산정시간</small></div>' +
-      '  <div class="sum-card net"><span>적정임금 보전액 예상</span><strong id="sf-gap">' + (f.adequateApplicable && f.monthlyHours ? commaJs(f.adequateGap) + '원' : '-') + '</strong><small>' + (f.adequateApplicable ? (f.adequateGap > 0 ? '현재 월 임금 ' + commaJs(f.payTotal) + '원 → 적정임금까지 보전' : '현재 월 임금 ' + commaJs(f.payTotal) + '원 — 적정임금 이상') : '무기계약직은 적정임금 대상 아님') + '</small></div>' +
+      '  <div class="sum-card net"><span>적정임금 보전액 예상</span><strong id="sf-gap">' + (f.adequateApplicable && f.monthlyHours ? commaJs(f.adequateGap) + '원' : '-') + '</strong><small>' + (f.adequateApplicable ? (f.adequateGap > 0 ? '산입 월 임금 ' + commaJs(f.payTotal) + '원 → 적정임금까지 보전' : '산입 월 임금 ' + commaJs(f.payTotal) + '원 — 적정임금 이상') : '무기계약직은 적정임금 대상 아님') + '</small></div>' +
       '</div>' +
       '<div class="banner ' + allowCls + '"><b>공정수당(1년 미만 기간제):</b> ' + esc(f.allowanceEligible ? f.allowanceCalc : f.allowanceReason) + '</div>';
     if (f.allowanceEligible) html += '<p class="hint">공정수당은 계약 만료 시 일시 지급(퇴직 후 14일 이내 원칙)이며 임금이 아닙니다(소득세법상 퇴직소득). 1년 이상 계약 전환 등으로 퇴직금 지급 대상이 되면 미지급, 1년 이상 계약인데 임의 사직 등으로 1년 미만 근무한 경우도 미지급입니다.</p>';
     if (f.adequateApplicable && f.monthlyHours) {
       html += '<div class="banner info"><b>적정임금(모든 기간제):</b> 「' + esc(f.job) + '」 직종별 보전액(2026년 보수 기준, 근속수당 미적용 시, 전일제)은 ' + (f.jobRate ? (f.jobRate.gap ? commaJs(f.jobRate.gap) + '원' : '없음') + ' (' + esc(f.jobRate.type) + ')' : '표에 없는 직종 — 기본급+근속수당+정액급식비+직무관련수당 합계로 판정') + '. 2027. 1. 1.부터 적용(학교·기관 동일)이며 보전액은 통상임금에 해당합니다.</div>';
+      html += '<div class="banner info" id="sf-included"><b>적정임금 산입 임금:</b> 기본급 ' + commaJs(f.c.basePay) + '원 + 산입 수당 ' + commaJs(f.includedAllowTotal) + '원 = <b>' + commaJs(f.payTotal) + '원</b>' +
+        (f.excludedAllow.length ? ' · <b>제외(미산입):</b> ' + esc(f.excludedAllow.map(function (a) { return a.name + ' ' + commaJs(a.amount) + '원'; }).join(', ')) + ' (합계 ' + commaJs(f.excludedAllowTotal) + '원 — 가족수당·정기상여금·명절휴가비·맞춤형복지비 등)' : ' · 제외 대상 수당 없음') + '</div>';
     }
     if (f.isUltra) {
       html += '<div class="banner warn"><b>초단시간(주 15시간 미만) 주휴수당 예상:</b> 12,626원(또는 해당 시급) × 1일 평균 ' + f.ultraDailyAvg + '시간(' + commaJs(f.weeklyHours) + '시간 ÷ ' + f.workDays + '일) = <b>' + commaJs(f.ultraWeekly) + '원</b> — 2027. 1. 1.(기관)·2027. 3. 1.(학교)부터 산정, 임금 지급일에 정기 지급. 연차수당 = 적정임금(또는 시급) × 1일 평균 근로시간 × 미사용일수.</div>';
@@ -3336,6 +3739,7 @@
     return '' +
       '<div class="card" id="nb-guide-card">' +
       '  <h2><span class="step-no">5</span>2027학년도 채용 절차 · 평가 기준 <small class="muted">(만천초 채용 계획 원문)</small></h2>' +
+      '  <div class="banner info" id="nb-guide-basis"><b>기준 구분:</b> 아래 일정·평가 배점·<b>시간당 강사료 최대 40,000원·수용비 900원·기존 강사 가산점·폐강 기준(8명 미만)·최대 수강 인원(20명)</b>은 ' + schoolBasisBadge() + ' 로, 강원특별자치도교육청 공통 지침(늘봄학교 운영 길라잡이)과 구분됩니다. 다른 학교에 적용할 때에는 해당 학교의 2027학년도 운영·채용 계획을 확인하세요.</div>' +
       '  <p class="hint">근거: 「2027학년도 돌봄·방과후 운영 계획」 Ⅵ. 강사 모집 및 절차 · 「2027학년도 돌봄·방과후 개인 위탁 외부 강사 채용 계획」 Ⅱ. 강사 선발 과정. 아래 일정·배점은 만천초등학교 2027학년도 계획 기준입니다.</p>' +
       '  <h3>강사 모집 세부 일정</h3>' +
       '  <div class="table-scroll"><table class="grid-table"><thead><tr><th>구분</th><th>일정</th><th>비고</th></tr></thead><tbody>' +
@@ -3350,11 +3754,11 @@
       '  </div>' +
       '  <h3>평가 배점 — 서류 50% (제안서 평가) + 면접 50% (운영능력 평가)</h3>' +
       '  <div class="table-scroll"><table class="grid-table"><thead><tr><th>구분</th><th>평가 항목</th><th>배점 기준</th><th class="num">배점</th></tr></thead><tbody>' +
-      NB.evalDoc.map(function (r) { return '<tr><td>1차 서류</td><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td class="num">' + esc(r[2]) + '</td></tr>'; }).join('') +
+      NB.evalDoc.map(function (r) { return '<tr><td>1차 서류</td><td>' + esc(r[0]) + (r[0].indexOf('가산점') >= 0 ? ' ' + schoolBasisBadge() : '') + '</td><td>' + esc(r[1]) + '</td><td class="num">' + esc(r[2]) + '</td></tr>'; }).join('') +
       NB.evalInterview.map(function (r) { return '<tr><td>2차 면접</td><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td class="num">' + esc(r[2]) + '</td></tr>'; }).join('') +
       '</tbody></table></div>' +
       '  <p class="hint">서류점수 + 면접점수 총 <b>60점 미만은 과락</b>으로 불합격 처리, 동점 시 면접 점수가 높은 1인을 선발합니다. 심사위원은 학교장 및 업무담당자를 제외한 내부·외부위원으로 구성하며 청렴·보안 서약서를 제출합니다. 공고는 5일 이상, 응모자가 없으면 재공모(공고기간 3일)하되 1인 응모 시 재공모 없이 서류·면접 심사를 진행할 수 있습니다.</p>' +
-      '  <p class="hint"><b>수용비·수강료 기준:</b> ' + esc(NB.feeNote) + ' 폐강 기준은 반별 수강 신청 인원 8명 미만(단, 강사가 운영을 원할 경우 운영 가능하나 학생 1인당 강사료는 40,000원 초과 불가; 교육청·학교 예산 지원 시 8명 미만도 운영 가능), 강좌별 최대 수강 인원은 20명 이내입니다.</p>' +
+      '  <p class="hint"><b>수용비·수강료 기준</b> ' + schoolBasisBadge() + ' : ' + esc(NB.feeNote) + ' 폐강 기준은 반별 수강 신청 인원 8명 미만(단, 강사가 운영을 원할 경우 운영 가능하나 학생 1인당 강사료는 40,000원 초과 불가; 교육청·학교 예산 지원 시 8명 미만도 운영 가능), 강좌별 최대 수강 인원은 20명 이내입니다 ' + schoolBasisBadge() + '</p>' +
       '</div>';
   }
 
@@ -3371,15 +3775,26 @@
     var today = TODAY;
     var formSel = {};
     D.SUBSTITUTE.forms.forEach(function (f) { formSel[f.key] = true; });
+    /* 기본 예시 일정: 공고 → 접수 → 서류발표 → 면접 → 최종발표 → 계약 → 근무 시작 순서가 역전되지 않도록 계산 */
+    var startD = U.addDays(today, 22);
+    var endD = U.addDays(U.addMonths(startD, 6), -1); /* 종료일 포함 정확히 6개월 */
+    var ns = U.prevBusinessDay(U.addDays(startD, -19));
+    var applyStartD = U.addDays(ns, 4);
+    var applyEndD = U.addDays(ns, 7);
+    var docPassD = U.addDays(ns, 10);
+    var interviewD = U.addDays(ns, 12);
+    var finalPassD = U.addDays(ns, 15);
+    var extraDocsD = U.addDays(finalPassD, 1);
+    var contractDateD = U.prevBusinessDay(U.addDays(startD, -1));
     return {
       org: '만천초등학교', headTitle: '학교장', orgAddr: '', orgPhone: '',
-      noticeNo: '2027-01', noticeDate: today, noticeStart: today, noticeEnd: '',
-      applyStart: today, applyEnd: U.addDays(today, 6), docPass: U.addDays(today, 8),
-      interviewDate: U.addDays(today, 10), finalPass: U.addDays(today, 12), extraDocs: U.addDays(today, 13),
-      contractDate: '2027-01-01', signDate: today,
+      noticeNo: '2027-01', noticeDate: ns, noticeStart: ns, noticeEnd: '',
+      applyStart: applyStartD, applyEnd: applyEndD, docPass: docPassD,
+      interviewDate: interviewD, finalPass: finalPassD, extraDocs: extraDocsD,
+      contractDate: contractDateD, signDate: today,
       reception: '', email: '', fax: '', eduOffice: '',
       jobSeries: '교육행정', seriesCustom: '', count: 1, dept: '', workplace: '', pref: '',
-      start: '2027-01-01', end: '2027-06-30',
+      start: startD, end: endD,
       workStart: '08:30', workEnd: '17:30', breakStart: '12:00', breakEnd: '13:00',
       workDays: '월요일 ~ 금요일', weeklyHoliday: '일요일',
       docPassRatio: 3,
@@ -3640,7 +4055,7 @@
           <div class="note-box"><b>근로계약 · 적용시기</b><ul class="small-ol"><li>근로형태: 상시(전일) 근무, 근로일·근로시간은 소속 기관(학교) 교직원과 동일하게 적용함을 원칙</li><li>계약종료일은 특별한 사정(6개월 미만 단기휴직 등)이 없는 경우 해당 직렬의 정기발령일 전까지</li><li>2027. 1. 1. 이후 공고 및 근로계약 시 본 기준 적용</li><li>2027. 1. 1. 이전 계약자도 인건비 지급 시 Ⅲ. 인건비 지급 기준 적용</li></ul></div>
           <div class="note-box"><b>임금 지급 기준</b><ul class="small-ol"><li>1개월 미만: 「교육비특별회계 예산편성기본지침」 일용직인건비 단가(주휴수당 적용 대상은 주휴수당 지급), 단기대체 운전원은 시중노임 단가 적용 가능</li><li>1개월 이상: 교육공무직원 임금지급기준의 <b>기본급 2유형</b> (처우개선 시 처우개선분 반영)</li><li>사회보험료 기관부담금 실소요액 · 임금 지급일 매월 말일(1개월 미만은 기관 별도 정함)</li></ul></div>
           <div class="note-box"><b>수당 (2026. 12월 현재)</b><ul class="small-ol"><li>가족수당: 배우자 월 40,000원 / 부양가족(자녀 외) 1인당 20,000원 / 자녀 첫째 50,000원·둘째 80,000원·셋째 이상 120,000원</li><li>근속수당: 1년당 41,000원, 상한 24년(지방공무원 대체인력 경력만 인정)</li><li>정액급식비 월 160,000원 · 명절휴가비 연 2,144,500원(1,072,250원×2회, 설·추석 재직자)</li><li>정기상여금(요건: 2027.1.1. 현재 근로계약 관계, 주 15시간 이상, 계약기간 1년 이상, 산정기간 근무) · 위험수당 월 70,000원(조리직렬)</li><li>연장·야간·휴일근로수당(통상임금 50% 가산, 휴일 8시간 초과 100% 가산) · 연차휴가미사용수당</li><li>계약기간 1개월 미만은 수당 미지급(근무시간 외 근로 수당은 지급)</li></ul></div>
-          <div class="note-box"><b>퇴직금</b><ul class="small-ol"><li>지급대상: 1년 이상 근로한 일반직 지방공무원 대체인력(「근로자 퇴직급여 보장법」)</li><li>DB형: 계속근로 1년에 대한 평균임금(또는 통상임금) 30일분</li><li>DC형: 매년 지급받는 임금총액의 1/12 &lt;권장&gt;</li><li>연도별 적립액을 대체인력 인건비(퇴직금) 신청 후 적립, 퇴직확정 시 퇴직금 지급(퇴직 후 14일 이내)</li></ul></div>
+          <div class="note-box"><b>퇴직금</b><ul class="small-ol"><li>지급대상: 계속근로 <b>1년 이상</b>이면서 <b>4주 평균 1주 소정근로시간 15시간 이상</b>인 일반직 지방공무원 대체인력(「근로자 퇴직급여 보장법」)</li><li>DB형: 계속근로 1년에 대한 평균임금(또는 통상임금) 30일분</li><li>DC형: 매년 지급받는 임금총액의 1/12 &lt;권장&gt;</li><li>연도별 적립액을 대체인력 인건비(퇴직금) 신청 후 적립, 퇴직확정 시 퇴직금 지급(퇴직 후 14일 이내)</li></ul></div>
           <div class="note-box"><b>업무대행공무원</b><ul class="small-ol"><li>육아휴직에 따른 결원: 전 기간</li><li>육아휴직 외 휴직: 6개월 미만</li><li>30일 이상 연속된 병가·휴가(유산휴가·사산휴가 한정): 6개월 미만</li><li>재난·재해대응을 위한 30일 이상 연속된 출장·파견: 6개월 미만</li><li>지급액 월 20만원 ÷ 대행 인원(5인 이내) · <b>대체인력 채용 시 미지급</b></li></ul></div>
           <div class="note-box"><b>복무 · 법정휴가</b><ul class="small-ol"><li>연차유급휴가(근로기준법 제60조), 생리휴가(월 1일, 무급, 여성), 출산전후휴가 90일(유급 60일), 배우자출산휴가 20일, 난임치료휴가(연 6일, 최초 4일 유급), 배우자 유산·사산휴가(5일, 최초 3일 유급), 가족돌봄휴가(무급)</li><li>공가(유급): 병역판정검사·소집·훈련, 투표, 건강진단·건강검진·결핵검진, 필수예방접종 등</li></ul></div>
         </div>
@@ -3693,6 +4108,21 @@
       else if (c.applicantAge >= R.ageSenior) add('info', '응시 연령 만 ' + c.applicantAge + '세 — 만 55세 이상(고령자 예외 가능)', '만 55세 이상 고령자와 근로계약을 체결하는 경우 계속근로 2년 초과 제한 예외 대상이 됩니다.');
       else add('ok', '응시 연령 만 ' + c.applicantAge + '세 — 만 18세 이상', '채용자격(연령) 충족.');
     }
+
+    /* 채용일정 순서 검증 — 공고 → 접수 → 서류발표 → 면접 → 최종합격 → 계약 → 근무 시작 */
+    var schedPairs = [
+      ['noticeDate', '공고일'], ['noticeStart', '공고 시작일'], ['applyStart', '원서접수 시작일'], ['applyEnd', '원서접수 마감일'],
+      ['docPass', '서류심사 발표일'], ['interviewDate', '면접심사일'], ['finalPass', '최종합격자 발표일'],
+      ['extraDocs', '추가 서류 제출일'], ['contractDate', '근로계약 체결일'], ['start', '근무 시작일']
+    ];
+    var schedFilled = schedPairs.filter(function (p) { return !!s[p[0]]; });
+    var inversions = [];
+    for (var si = 1; si < schedFilled.length; si++) {
+      var prev = schedFilled[si - 1], cur = schedFilled[si];
+      if (U.diffDays(s[prev[0]], s[cur[0]]) < 0) inversions.push(cur[1] + '(' + s[cur[0]] + ')이 ' + prev[1] + '(' + s[prev[0]] + ')보다 빠릅니다.');
+    }
+    if (inversions.length) add('warn', '채용 일정 순서 확인 필요 — 일정 역전', inversions.join(' '));
+    else add('ok', '채용 일정 순서 정상', '공고 → 원서접수 → 서류발표 → 면접 → 최종발표 → 계약 → 근무 시작 순서가 맞습니다.');
 
     var c1 = c.isCook ? '조리직렬 — 위험수당 월 70,000원 대상 · 결원 기준 1일 이상 · 최종합격자 건강진단결과서(구 보건증) 제출' :
       c.isDriver ? '운전직렬 — 결원 기준 1일 이상 · 1개월 미만 단기대체 운전원은 시중노임 단가 적용 가능' :
@@ -3761,7 +4191,7 @@
     var mBox = el('sub-monthly-box'), dBox = el('sub-daily-box'), box = el('sub-pay-summary'), badge = el('sub-pay-mode-badge');
     if (mBox) mBox.classList.toggle('hidden', c.payMode !== 'monthly');
     if (dBox) dBox.classList.toggle('hidden', c.payMode !== 'daily');
-    if (badge) badge.textContent = c.payMode === 'daily' ? '일급제' : '월급제 · 약 ' + c.months + '개월';
+    if (badge) badge.textContent = c.payMode === 'daily' ? '일급제' : '월급제 · ' + c.months + (c.monthsRemainder ? '개월 ' + c.monthsRemainder + '일' : '개월');
     if (!box) return;
     var html = '';
     if (c.payMode === 'daily') {
@@ -3792,9 +4222,12 @@
       if (c.allowanceEligible) html += '<div class="banner info" id="sub-allowance-banner"><b>2027년 공정수당(요건 충족 시):</b> ' + esc(c.allowanceBracket) + ' — ' + esc(c.allowanceCalc) + '. 「' + esc(SUB.detailPayRule) + '」에 따라 수당(임금) 산출·인건비 신청·지급. 공정수당은 계약 만료 시 일시 지급(임금 아님 · 소득세법상 퇴직소득).</div>';
       else html += '<div class="banner info" id="sub-allowance-banner"><b>2027년 공정수당:</b> ' + esc(c.allowanceReason) + '</div>';
 
-      /* 퇴직금 */
-      if (c.retire.eligible) html += '<div class="banner ok" id="sub-retire-banner"><b>퇴직금 대상 (계속근로 ' + c.retire.years + '년, 1년 이상):</b> DB형 — 계속근로 1년에 평균임금(또는 통상임금) 30일분 ≈ <b>' + commaJs(c.retire.dbPerYear) + '원/년</b>(총 약 ' + commaJs(c.retire.dbTotal) + '원) · DC형 — 연 임금총액의 1/12 권장 ≈ <b>' + commaJs(c.retire.dcPerYear) + '원/년</b>. 연도별 적립액을 대체인력 인건비(퇴직금) 신청 후 적립, 퇴직확정 시 퇴직금 지급(퇴직 후 14일 이내).</div>';
-      else html += '<div class="banner info" id="sub-retire-banner"><b>퇴직금:</b> 지급대상은 1년 이상 근로한 일반직 지방공무원 대체인력입니다(현재 계속근로 약 ' + c.totalServiceMonths + '개월). DB형 30일분 / DC형 연 임금총액 1/12 권장.</div>';
+      /* 퇴직금 — 계속근로 1년 이상 + 4주 평균 1주 소정근로시간 15시간 이상 */
+      if (c.retire.eligible) html += '<div class="banner ok" id="sub-retire-banner"><b>퇴직금 대상 (계속근로 ' + c.retire.years + '년 이상 · 4주 평균 주 ' + c.retire.weeklyHours + '시간, 15시간 이상):</b> DB형 — 계속근로 1년에 평균임금(또는 통상임금) 30일분 ≈ <b>' + commaJs(c.retire.dbPerYear) + '원/년</b>(총 약 ' + commaJs(c.retire.dbTotal) + '원) · DC형 — 연 임금총액의 1/12 권장 ≈ <b>' + commaJs(c.retire.dcPerYear) + '원/년</b>. 연도별 적립액을 대체인력 인건비(퇴직금) 신청 후 적립, 퇴직확정 시 퇴직금 지급(퇴직 후 14일 이내).</div>';
+      else {
+        var rReason = !c.retire.hoursOk ? ('4주 평균 1주 소정근로시간이 ' + c.retire.weeklyHours + '시간으로 15시간 미만입니다') : ('계속근로 ' + c.totalServiceMonths + '개월로 1년 미만입니다');
+        html += '<div class="banner info" id="sub-retire-banner"><b>퇴직금:</b> 지급대상은 계속근로 1년 이상 <b>그리고</b> 4주 평균 1주 소정근로시간 15시간 이상을 모두 충족하여야 합니다 — ' + esc(rReason) + '. DB형 30일분 / DC형 연 임금총액 1/12 권장.</div>';
+      }
 
       /* 산출 내역 표 */
       html += '<details class="salary-details" open><summary>📋 월 임금 산출 내역 (2026. 12월 현재 기준)</summary><div class="table-scroll"><table class="grid-table" id="sub-pay-table"><thead><tr><th>항목</th><th>산정 기준</th><th class="num">금액</th></tr></thead><tbody>' +
@@ -3804,7 +4237,7 @@
         '<tr><td>위험수당</td><td>' + (c.isCook ? '조리직렬 — 월 70,000원' : '조리직렬 아님 — 해당 없음') + '</td><td class="num">' + commaJs(mo.risk) + '원</td></tr>' +
         '<tr><td>가족수당</td><td>배우자 ' + commaJs(mo.spouse) + ' + 부양가족(자녀 외) ' + commaJs(mo.dep) + ' + 자녀 ' + commaJs(mo.ch1 + mo.ch2 + mo.ch3) + '</td><td class="num">' + commaJs(mo.family) + '원</td></tr>' +
         '<tr class="sum-row"><td colspan="2">월 임금 합계 (가족수당 포함)</td><td class="num">' + commaJs(mo.monthlyTotal) + '원</td></tr>' +
-        (mo.extrasTotal > 0 ? '<tr><td>연장·야간·휴일·연차미사용</td><td>통상시급 ' + commaJs(mo.hourlyOrdinary) + '원(기본급+근속+정액급식비 ÷ 209) · 연장 ' + commaJs(mo.otPay) + ' + 야간 ' + commaJs(mo.nightPay) + ' + 휴일 ' + commaJs(mo.holPay) + ' + 연차미사용 ' + commaJs(mo.unusedPay) + '</td><td class="num">' + commaJs(mo.extrasTotal) + '원</td></tr>' : '') +
+        (mo.extrasTotal > 0 ? '<tr><td>연장·야간·휴일·연차미사용</td><td>통상시급 <b>' + commaJs(mo.hourlyOrdinary) + '원</b>(적정임금 반영 시급 — 12,626원과 실제 통상시급 ' + commaJs(mo.hourlyOrdinaryBase) + '원 중 큰 값, 적정임금 보전액 ' + commaJs(mo.adequateGap) + '원 반영) · 연장 ' + commaJs(mo.otPay) + ' + 야간 ' + commaJs(mo.nightPay) + ' + 휴일 ' + commaJs(mo.holPay) + ' + 연차미사용 ' + commaJs(mo.unusedPay) + '</td><td class="num">' + commaJs(mo.extrasTotal) + '원</td></tr>' : '') +
         '<tr><td>명절휴가비 (연 단위)</td><td>' + mo.holidayCount + '회 × 1,072,250원(연 2,144,500원) — 설·추석 지급기준일 현재 재직자' + (s.holidayCount === 'auto' ? ' · 계약기간 기준 자동 추정' : '') + '</td><td class="num">' + commaJs(mo.holidayBonus) + '원</td></tr>' +
         '<tr><td>정기상여금</td><td>요건 충족 시 지급 — ' + esc(P.annualBonusNote) + '</td><td class="num">요건 안내</td></tr>' +
         '</tbody></table></div></details>';
