@@ -4527,7 +4527,9 @@
         basePay: job.base, weeklyHours: job.weekly, serviceYears: '', meal: PR.mealMonthly, duty: 0, risk: job.risk,
         famSpouse: false, famDep: '', famChild1: false, famChild2: false, famChild3: '',
         isFixedTerm: true, otHours: '',
-        insYear: 'auto', taxMode: 'table', taxTableAmount: '', taxManual: '', localTaxManual: ''
+        insYear: 'auto', taxMode: 'table', taxTableAmount: '', taxManual: '', localTaxManual: '',
+        prorate: false, vacStart: '', vacEnd: '', vacDays: '', workDays: '', paidHolidays: '', unpaidLeave: '',
+        hireDate: '', leaveDate: '', prorateBase: true, prorateMeal: true, prorateAllow: true
       },
       batch: {
         month: TODAY.slice(0, 7), insYear: 'auto', defWeekly: 40, defFixed: true,
@@ -4580,7 +4582,7 @@
       '<div class="subpanel" data-pr-sub="one" id="pr-panel-one">' +
       '  <div class="card">' +
       '    <div class="card-head"><h2><span class="step-no">5</span>교육공무직·특수운영직군 한 명 급여 계산기</h2><span class="count-badge" id="pr-one-badge"></span></div>' +
-      '    <p class="hint">근거: <b>' + esc(PR.basis) + '</b>. ' + esc(PR.note2026) + ' 입력한 내용은 서버·AI로 전송되지 않고 이 브라우저 안에서만 계산됩니다. <b>학교명</b>만 공통 학교정보(<code>localStorage</code> <code>gwhub.school.v1</code>)에 저장되며 직원 정보·급여액은 저장하지 않습니다.</p>' +
+      '    <p class="hint">근거: <b>' + esc(PR.basis) + '</b>. ' + esc(PR.note2026) + ' <b>적정임금 보전은 2027. 1. 1. 시행</b>이므로 지급 연월이 2026-12 이하이면 보전액은 0원입니다. 입력한 내용은 서버·AI로 전송되지 않고 이 브라우저 안에서만 계산됩니다. <b>학교명</b>만 공통 학교정보(<code>localStorage</code> <code>gwhub.school.v1</code>)에 저장되며 직원 정보·급여액은 저장하지 않습니다.</p>' +
       '    <div class="form-grid cols-4">' +
              prField('학교명(기관명)', 'org', { span: 2, ls: true, ph: '예: 만천초등학교' }) +
              prField('직종', 'job', { select: jobOpts }) +
@@ -4612,6 +4614,30 @@
              prCheck('기간제(1년 미만 등) — 2027년 적정임금 보전액 자동 계산', 'isFixedTerm', '모든 기간제 노동자가 대상입니다(1년 미만 여부 무관 · 무기계약 직종은 체크 해제).') +
       '    </div>' +
       '    <p class="hint">' + esc(PR.familyNote) + '</p>' +
+      '    <div class="detail-box" id="pr-prorate-box" style="margin-top:8px">' +
+      '      <h3>일할 계산 — 비상시(방학 중 비근무) · 월 중 신규채용/퇴직 · 무급휴가·결근 <small class="muted">(상시는 그대로 두면 됩니다)</small></h3>' +
+      '      <div class="check-grid">' +
+             prCheck('일할 계산 적용 (비상시를 선택하면 자동 켜짐)', 'prorate', '방학 시작·종료일 또는 방학 중 미근무일수를 넣으면 그 달의 유급 처리일수만큼 일할 계산합니다.') +
+      '      </div>' +
+      '      <div id="pr-prorate-fields" class="hidden">' +
+      '        <div class="form-grid cols-4">' +
+             prField('방학 시작일 (방학 중 미근무)', 'vacStart', { type: 'date', opt: true }) +
+             prField('방학 종료일', 'vacEnd', { type: 'date', opt: true }) +
+             prField('또는 방학 중 미근무일수 (일 — 날짜 비우면 사용)', 'vacDays', { type: 'number', opt: true, attrs: ' min="0" max="31" step="1"' }) +
+             prField('해당 월 실제 근무일수 (일 — 비우면 자동)', 'workDays', { type: 'number', opt: true, attrs: ' min="0" max="31" step="1"' }) +
+             prField('유급휴일수 (일)', 'paidHolidays', { type: 'number', opt: true, attrs: ' min="0" max="31" step="1"' }) +
+             prField('무급휴가·결근일수 (일)', 'unpaidLeave', { type: 'number', opt: true, attrs: ' min="0" max="31" step="1"' }) +
+             prField('월 중 신규채용일 (입사일)', 'hireDate', { type: 'date', opt: true }) +
+             prField('월 중 퇴직일 (마지막 근무일)', 'leaveDate', { type: 'date', opt: true }) +
+      '        </div>' +
+      '        <div class="check-grid">' +
+             prCheck('기본급 일할', 'prorateBase', '') +
+             prCheck('정액급식비 일할', 'prorateMeal', '') +
+             prCheck('직무·위험수당 일할', 'prorateAllow', '') +
+      '        </div>' +
+      '        <div class="hint" id="pr-prorate-info"></div>' +
+      '      </div>' +
+      '    </div>' +
       '    <div id="pr-one-result"></div>' +
       '  </div>' +
       '</div>' +
@@ -4637,7 +4663,7 @@
       '  </div>' +
       '  <div class="card" id="prb-edit-card">' +
       '    <h3>이번 달 특이사항 (행마다 수정)</h3>' +
-      '    <p class="hint">상태(신규·퇴직)를 고르고 <b>비율(%)</b>로 일할 계산(예: 15일 근무 / 30일 = 50%), <b>연장(h)</b>을 넣으면 <b>적정임금 반영 통상시급</b> 기준으로 연장근로수당을 간이 계산합니다. 적정임금 보전액과 4대보험은 자동으로 다시 계산됩니다.</p>' +
+      '    <p class="hint">상태(신규·퇴직)를 고르고 <b>비율(%)</b>로 일할 계산(예: 15일 근무 / 30일 = 50%), <b>연장(h)</b>을 넣으면 <b>적정임금 반영 통상시급</b> 기준으로 연장근로수당을 간이 계산합니다. 적정임금 보전액과 4대보험은 자동으로 다시 계산됩니다. <b>적정임금 보전액은 지급 연월 2027-01 이후만 계산하며 2026-12 이하는 0원</b>입니다(통상시급은 일할 비율과 무관하게 100% 정상 월 통상임금 기준).</p>' +
       '    <div class="table-scroll"><table class="grid-table" id="prb-edit-table"></table></div>' +
       '  </div>' +
       '  <div class="card">' +
@@ -4712,7 +4738,7 @@
     L.push('직무수당: ' + commaJs(c.duty) + '원');
     L.push('위험수당: ' + commaJs(c.risk) + '원');
     L.push('가족수당: ' + commaJs(c.family) + '원 (적정임금 산입 제외)');
-    L.push('적정임금 보전액: ' + commaJs(c.adequateGap) + '원' + (c.adequateApplicable ? '' : ' (기간제 아님)'));
+    L.push('적정임금 보전액: ' + commaJs(c.adequateGap) + '원' + (c.adequateApplicable ? '' : (c.isFixedTerm && c.baseFull > 0 && !c.adequatePeriodOk ? ' (2027. 1. 1. 시행 전 — 보전액 0원)' : ' (기간제 아님)')) + (c.prorate && c.prorate.applied ? ' · 일할 ' + (Math.round(c.prorate.ratio * 1000) / 10) + '%' : ''));
     L.push('연장근로수당: ' + commaJs(c.otPay) + '원 (' + commaJs(c.hourlyForOt) + '원 × 1.5 × ' + c.otHours + '시간)');
     L.push('지급 합계: ' + commaJs(c.gross) + '원');
     L.push('');
@@ -4736,32 +4762,41 @@
     var c = DOC.payrollCalc(S.payroll.one);
     lastPayrollCalc = c;
     var badge = el('pr-one-badge');
-    if (badge) badge.textContent = c.job + ' · ' + c.empType + ' · 월 ' + c.monthlyHours + '시간';
+    if (badge) badge.textContent = c.job + ' · ' + c.empType + ' · 월 ' + c.monthlyHours + '시간' + (c.isFixedTerm && !c.adequatePeriodOk ? ' · 2027. 1. 1. 시행 전' : '');
+    var pf = el('pr-prorate-fields');
+    if (pf) pf.classList.toggle('hidden', !(c.empType === '비상시' || S.payroll.one.prorate));
+    var pi = el('pr-prorate-info');
+    if (pi) {
+      pi.innerHTML = c.prorate.applied
+        ? '<b>일할 계산:</b> ' + esc(c.prorate.note) + (c.prorate.vacDays ? ' · 방학·미근무 ' + c.prorate.vacDays + '일' : '') + (c.prorate.unpaidLeave ? ' · 무급휴가·결근 ' + c.prorate.unpaidLeave + '일' : '') + (c.prorate.paidHolidays ? ' · 유급휴일 ' + c.prorate.paidHolidays + '일' : '') + ' → 기본급 ' + commaJs(c.baseFull) + '원 → ' + commaJs(c.base) + '원' + (c.adequateApplicable ? ' · 적정임금 월액도 같은 비율로 일할(' + commaJs(c.adequateTarget) + '원)' : '') + ' · 통상시급은 일할 전 100% 기준 그대로 ' + commaJs(c.hourlyForOt) + '원'
+        : '일할 계산을 켜고 방학 시작·종료일(또는 미근무일수)·무급휴가·입퇴사일을 입력하면 유급 처리일수만큼 계산합니다. (상시는 끄고 그대로 두면 됩니다) — 일할 기준일수는 그 달 달력상 총일수에서 토요일을 뺀 일수입니다.';
+    }
     var html = '';
     html += '<div class="summary-cards cols-2x">' +
       '<div class="sum-card pay"><span>지급 합계</span><strong id="pr-gross">' + commaJs(c.gross) + '원</strong><small>기본급 ' + commaJs(c.base) + ' + 수당 ' + commaJs(c.grossFixed - c.base) + ' + 보전 ' + commaJs(c.adequateGap) + ' + 연장 ' + commaJs(c.otPay) + '</small></div>' +
       '<div class="sum-card deduct"><span>공제 합계 (' + c.insYear + '년 요율)</span><strong id="pr-deduct">' + commaJs(c.totalDeduct) + '원</strong><small>4대보험 ' + commaJs(c.insTotal) + ' + 소득세 ' + commaJs(c.tax) + ' + 지방소득세 ' + commaJs(c.localTax) + '</small></div>' +
       '<div class="sum-card net"><span>실수령액</span><strong id="pr-net">' + commaJs(c.net) + '원</strong><small>지급 합계 − 공제 합계</small></div>' +
       '<div class="sum-card pay"><span>통상시급 (적정임금 반영)</span><strong id="pr-hourly">' + commaJs(c.hourlyForOt) + '원</strong><small>산입 월임금 ' + commaJs(c.fixedMonthly) + ' + 보전 ' + commaJs(c.adequateGap) + ' = ' + commaJs(c.ordinaryMonthly) + '원 ÷ ' + commaJs(c.monthlyHours) + '시간</small></div>' +
-      '<div class="sum-card deduct"><span>2027년 적정임금 보전액 (월)</span><strong id="pr-gap">' + (c.adequateApplicable ? commaJs(c.adequateGap) + '원' : '해당 없음') + '</strong><small>' + (c.adequateApplicable ? '적정임금 월 ' + commaJs(c.adequateMonthly) + '원 vs 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원' : '기간제를 체크하면 자동 계산 — 모든 기간제 대상') + '</small></div>' +
+      '<div class="sum-card deduct"><span>2027년 적정임금 보전액 (월)</span><strong id="pr-gap">' + (c.adequateApplicable ? commaJs(c.adequateGap) + '원' : (c.isFixedTerm && c.baseFull > 0 && !c.adequatePeriodOk ? '0원' : '해당 없음')) + '</strong><small>' + (c.adequateApplicable ? '적정임금 월 ' + commaJs(c.adequateTarget) + '원 vs 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원' : (c.isFixedTerm && c.baseFull > 0 && !c.adequatePeriodOk ? '지급 연월 ' + c.payMonth + ' — 2027. 1. 1. 시행 전(보전액 0원)' : '기간제를 체크하면 자동 계산 — 모든 기간제 대상')) + '</small></div>' +
       '<div class="sum-card net"><span>월 임금 산정시간</span><strong id="pr-mhours">' + commaJs(c.monthlyHours) + '시간</strong><small>주 ' + c.weeklyHours + '시간 × 209 ÷ 40 (원 미만 절사) · 특수운영직군 시간별 표 반영</small></div>' +
       '</div>';
     if (c.isFixedTerm) {
-      if (c.base <= 0) html += '<div class="banner warn" id="pr-adequate-banner"><b>기본급을 입력하세요.</b> 기본급이 0원이면 적정임금 보전액을 계산하지 않습니다.</div>';
-      else if (c.adequateGap > 0) html += '<div class="banner warn" id="pr-adequate-banner"><b>2027년 적정임금 보전액 ' + commaJs(c.adequateGap) + '원:</b> 적정임금 월액 ' + commaJs(c.adequateMonthly) + '원(시급 12,626원 × ' + commaJs(c.monthlyHours) + '시간) − 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원(기본급 ' + commaJs(c.base) + ' + 근속수당 ' + commaJs(c.servicePay) + ' + 정액급식비 ' + commaJs(c.meal) + ' + 직무수당 ' + commaJs(c.duty) + ' + 위험수당 ' + commaJs(c.risk) + '). <b>가족수당 ' + commaJs(c.family) + '원은 산입하지 않았습니다.</b> 보전액은 통상임금에 해당합니다.</div>';
-      else html += '<div class="banner ok" id="pr-adequate-banner"><b>2027년 적정임금 이상:</b> 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원 ≥ 적정임금 월액 ' + commaJs(c.adequateMonthly) + '원 — 보전액 없음. (가족수당 ' + commaJs(c.family) + '원은 산정에서 제외)</div>';
+      if (!c.adequatePeriodOk) html += '<div class="banner info" id="pr-adequate-banner"><b>2027. 1. 1. 시행 전(보전액 0원)</b> — 지급 연월 ' + esc(c.payMonth) + '은(는) 2027년 적정임금 시행일(2027. 1. 1.) 이전이므로 적정임금 보전액은 <b>0원</b>입니다. 지급 연월을 2027-01 이후로 바꾸면 보전액을 자동 계산합니다.</div>';
+      else if (c.baseFull <= 0) html += '<div class="banner warn" id="pr-adequate-banner"><b>기본급을 입력하세요.</b> 기본급이 0원이면 적정임금 보전액을 계산하지 않습니다.</div>';
+      else if (c.adequateGap > 0) html += '<div class="banner warn" id="pr-adequate-banner"><b>2027년 적정임금 보전액 ' + commaJs(c.adequateGap) + '원:</b> 적정임금 월액 ' + commaJs(c.adequateTarget) + '원(시급 12,626원 × ' + commaJs(c.monthlyHours) + '시간' + (c.prorate.applied ? ' × 일할 ' + (Math.round(c.prorate.ratio * 1000) / 10) + '%' : '') + ') − 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원(기본급 ' + commaJs(c.base) + ' + 근속수당 ' + commaJs(c.servicePay) + ' + 정액급식비 ' + commaJs(c.meal) + ' + 직무수당 ' + commaJs(c.duty) + ' + 위험수당 ' + commaJs(c.risk) + '). <b>가족수당 ' + commaJs(c.family) + '원은 산입하지 않았습니다.</b> 보전액은 통상임금에 해당합니다.</div>';
+      else html += '<div class="banner ok" id="pr-adequate-banner"><b>2027년 적정임금 이상:</b> 최저임금 해당 항목 ' + commaJs(c.fixedMonthly) + '원 ≥ 적정임금 월액 ' + commaJs(c.adequateTarget) + '원 — 보전액 없음. (가족수당 ' + commaJs(c.family) + '원은 산정에서 제외)</div>';
     } else {
       html += '<div class="banner info" id="pr-adequate-banner"><b>적정임금:</b> 기간제가 아니므로 2027년 적정임금 보전 대상이 아닙니다(공공부문 직접고용 기간제 노동자 대상). 「기간제」를 체크하면 보전액을 자동 계산합니다.</div>';
     }
 
     html += '<div class="table-scroll"><table class="grid-table" id="pr-pay-table"><thead><tr><th>구분</th><th>항목</th><th>산정 기준</th><th class="num">금액</th></tr></thead><tbody>' +
-      '<tr><td rowspan="9">지급</td><td>기본급</td><td>' + esc(c.job) + ' · ' + esc(c.empType) + ' · 2026년 보수 기준 참고값(수정 가능)</td><td class="num">' + commaJs(c.base) + '원</td></tr>' +
+      '<tr><td rowspan="9">지급</td><td>기본급</td><td>' + esc(c.job) + ' · ' + esc(c.empType) + ' · 2026년 보수 기준 참고값(수정 가능)' + (c.prorate.applied ? ' · 일할 ' + (Math.round(c.prorate.ratio * 1000) / 10) + '%' : '') + '</td><td class="num">' + commaJs(c.base) + '원</td></tr>' +
       '<tr><td>근속수당</td><td>' + c.serviceYears + '년 × 41,000원 (상한 24년)</td><td class="num">' + commaJs(c.servicePay) + '원</td></tr>' +
-      '<tr><td>정액급식비</td><td>월 ' + commaJs(PR.mealMonthly) + '원 기준(수정 가능)</td><td class="num">' + commaJs(c.meal) + '원</td></tr>' +
-      '<tr><td>직무수당</td><td>직접 입력</td><td class="num">' + commaJs(c.duty) + '원</td></tr>' +
-      '<tr><td>위험수당</td><td>조리직 등 — 직접 입력</td><td class="num">' + commaJs(c.risk) + '원</td></tr>' +
+      '<tr><td>정액급식비</td><td>월 ' + commaJs(PR.mealMonthly) + '원 기준(수정 가능)' + (c.prorate.applied && S.payroll.one.prorateMeal !== false ? ' · 일할 ' + (Math.round(c.prorate.ratio * 1000) / 10) + '%' : '') + '</td><td class="num">' + commaJs(c.meal) + '원</td></tr>' +
+      '<tr><td>직무수당</td><td>직접 입력' + (c.prorate.applied && S.payroll.one.prorateAllow !== false ? ' · 일할 ' + (Math.round(c.prorate.ratio * 1000) / 10) + '%' : '') + '</td><td class="num">' + commaJs(c.duty) + '원</td></tr>' +
+      '<tr><td>위험수당</td><td>조리직 등 — 직접 입력' + (c.prorate.applied && S.payroll.one.prorateAllow !== false ? ' · 일할 ' + (Math.round(c.prorate.ratio * 1000) / 10) + '%' : '') + '</td><td class="num">' + commaJs(c.risk) + '원</td></tr>' +
       '<tr><td>가족수당</td><td>배우자 ' + commaJs(c.spouse) + ' + 부양가족 ' + commaJs(c.dep) + ' + 자녀 ' + commaJs(c.ch1 + c.ch2 + c.ch3) + ' <b>(적정임금 산입 제외)</b></td><td class="num">' + commaJs(c.family) + '원</td></tr>' +
-      '<tr><td>적정임금 보전액</td><td>' + (c.adequateApplicable ? '적정임금 ' + commaJs(c.adequateMonthly) + '원 − 산입 월임금 ' + commaJs(c.fixedMonthly) + '원' + (c.adequateGap ? '' : ' (이상 — 0원)') : '기간제 아님 — 해당 없음') + '</td><td class="num">' + commaJs(c.adequateGap) + '원</td></tr>' +
+      '<tr><td>적정임금 보전액</td><td>' + (c.adequateApplicable ? '적정임금 ' + commaJs(c.adequateTarget) + '원 − 산입 월임금 ' + commaJs(c.fixedMonthly) + '원' + (c.adequateGap ? '' : ' (이상 — 0원)') : (c.isFixedTerm && c.baseFull > 0 && !c.adequatePeriodOk ? '2027. 1. 1. 시행 전 — 보전액 0원' : (c.isFixedTerm ? '기본급 미입력 — 0원' : '기간제 아님 — 해당 없음'))) + '</td><td class="num">' + commaJs(c.adequateGap) + '원</td></tr>' +
       '<tr><td>연장근로수당</td><td>' + commaJs(c.hourlyForOt) + '원(통상시급) × 1.5 × ' + c.otHours + '시간</td><td class="num">' + commaJs(c.otPay) + '원</td></tr>' +
       '<tr class="sum-row"><td colspan="2">지급 합계</td><td></td><td class="num">' + commaJs(c.gross) + '원</td></tr>' +
       '<tr><td rowspan="7">공제</td><td>국민연금</td><td>' + c.insYear + '년 ' + c.rates.pension + '% × 지급 합계 (10원 미만 절사)</td><td class="num">' + commaJs(c.ins.pension) + '원</td></tr>' +
@@ -4789,9 +4824,15 @@
 
   function payrollFieldChange(field, val) {
     var pr = S.payroll.one;
-    if (['serviceYears', 'meal', 'duty', 'risk', 'basePay', 'weeklyHours', 'otHours', 'taxTableAmount', 'taxManual', 'localTaxManual', 'famDep', 'famChild3'].indexOf(field) >= 0) pr[field] = (val === '' || val == null) ? '' : Number(val);
-    else if (field === 'famSpouse' || field === 'famChild1' || field === 'famChild2' || field === 'isFixedTerm') pr[field] = !!val;
+    if (['serviceYears', 'meal', 'duty', 'risk', 'basePay', 'weeklyHours', 'otHours', 'taxTableAmount', 'taxManual', 'localTaxManual', 'famDep', 'famChild3', 'vacDays', 'workDays', 'paidHolidays', 'unpaidLeave'].indexOf(field) >= 0) pr[field] = (val === '' || val == null) ? '' : Number(val);
+    else if (field === 'famSpouse' || field === 'famChild1' || field === 'famChild2' || field === 'isFixedTerm' || field === 'prorate' || field === 'prorateBase' || field === 'prorateMeal' || field === 'prorateAllow') pr[field] = !!val;
     else pr[field] = val;
+    if (field === 'empType') {
+      pr.prorate = (val === '비상시');
+      syncPayrollOneInputs(['prorate']);
+      var pc = qs('#tab-payroll [data-pf="prorate"]');
+      if (pc) pc.checked = pr.prorate;
+    }
     if (field === 'org') { pr.org = val; setSchoolField('schoolName', val, 'payroll'); }
     if (field === 'job') {
       var job = findPayrollJob(pr.job);
@@ -4926,7 +4967,7 @@
       var yy = String(b.month || '').slice(0, 4);
       y = (yy === '2026' || yy === '2027') ? yy : '2026';
     }
-    return { year: y, defaultWeekly: num(b.defWeekly) > 0 ? num(b.defWeekly) : 40, defaultFixed: b.defFixed !== false };
+    return { year: y, month: b.month || '', defaultWeekly: num(b.defWeekly) > 0 ? num(b.defWeekly) : 40, defaultFixed: b.defFixed !== false };
   }
   function payBatchCalcs() {
     var opt = payBatchOpt();
@@ -4972,6 +5013,7 @@
     L.push('대상 ' + calcs.length + '명' + (b.sample ? ' (가명 예시 데이터)' : (b.fileName ? ' · 원본 ' + b.fileName : '')));
     L.push('지급 합계 ' + commaJs(tot.gross) + '원' + (tot.hasSrc ? ' (지난달 ' + commaJs(tot.srcGross) + '원 대비 ' + (tot.diff >= 0 ? '+' : '-') + commaJs(Math.abs(tot.diff)) + '원)' : ''));
     L.push('적정임금 보전액 합계 ' + commaJs(tot.gap) + '원 · 연장근로수당 합계 ' + commaJs(tot.otPay) + '원 · 4대보험 합계 ' + commaJs(tot.ins) + '원');
+    if ((b.month || TODAY.slice(0, 7)) < '2027-01') L.push('※ 지급 연월 ' + (b.month || TODAY.slice(0, 7)) + ' — 2027. 1. 1. 시행 전이므로 적정임금 보전액은 0원입니다.');
     L.push('');
     var changed = 0;
     calcs.forEach(function (c) {
@@ -5387,12 +5429,13 @@
         start: '2027-01-01', end: '2027-06-30', weeklyHours: 40, workDays: 5,
         orgType: 'institution', exitReason: 'expire', payMode: 'hourly',
         currentHourly: 10700, currentMonthly: '', unusedDays: '',
-        priorMonths: '', priorDays: '', prevPaid: ''
+        priorMonths: '', priorDays: '', prevPaid: '',
+        empForm: 'monthly', senior: false, hist: [], segs: []
       },
       weekly: {
         start: '2027-01-04', end: '2027-01-10', hours: [3, 3, 3, 3, 3, 0, 0],
         absentDays: 0, keptThroughHoliday: true, nextWeekWork: false, orgType: 'institution',
-        hourlyRate: 10700, useAdequate: true
+        hourlyRate: 10700, useAdequate: true, avg4w: '', avg4wTouched: false
       }
     };
   }
@@ -5435,13 +5478,17 @@
              alField('주 소정근로시간 (시간)', 'weeklyHours', { attrs: ' min="0" max="52" step="1"' }) +
              alField('1주 근로일수 (일)', 'workDays', { attrs: ' min="1" max="7" step="1"' }) +
              alField('기관 / 학교 구분 (초단시간 적용 시기)', 'orgType', { select: [['institution', '기관 — 초단시간 2027. 1. 1.부터'], ['school', '학교 — 초단시간 2027. 3. 1.부터']] }) +
-             alField('퇴직 사유', 'exitReason', { select: [['expire', '계약 만료 (1년 미만 기간제 — 공정수당 대상)'], ['resign', '중도 사직 (1년 미만 계약 — 실제 근무기간 구간 지급)'], ['resign_long', '1년 이상 계약 중 임의 사직 (공정수당 미지급)'], ['convert', '1년 이상 장기계약 전환·퇴직금 지급 대상 (공정수당 미지급)'], ['excluded', '그 밖의 비대상 (무기계약·대체인력·만 60세 이상 재취업·용역 등)']] }) +
+             alField('고용·급여 형태', 'empForm', { select: [['monthly', '월급제 기간제'], ['daily', '일급제·일용 대체인력'], ['ultra', '초단시간 기간제'], ['lecturer', '정규 교원 결원 시간강사(확인 필요)'], ['outsourced', '위탁·용역(비대상)'], ['indefinite', '무기계약·1년 이상(비대상)']] }) +
+             alField('퇴직 사유', 'exitReason', { select: [['expire', '계약 만료 (1년 미만 기간제 — 공정수당 대상)'], ['resign', '중도 사직 (1년 미만 계약 — 실제 근무기간 구간 지급)'], ['resign_long', '1년 이상 계약 중 임의 사직 (공정수당 미지급)'], ['convert', '1년 이상 장기계약 전환·퇴직금 지급 대상 (공정수당 미지급)']] }) +
              alField('현재 임금 입력 방식', 'payMode', { select: [['hourly', '시급 입력 (현재 시급)'], ['monthly', '월 정액임금 직접 입력 (최저임금 산입 항목 합계)']] }) +
              alField('미사용 연차일수 (일)', 'unusedDays', { opt: true, attrs: ' min="0" step="0.5"' }) +
              alField('현재 시급 (원 — 시급 방식)', 'currentHourly', { opt: true, attrs: ' min="0" step="10"' }) +
              alField('월 정액임금 (원 — 월 방식: 기본급+근속수당+정액급식비+직무수당)', 'currentMonthly', { opt: true, attrs: ' min="0" step="1000"', ph: '예: 2,334,500' }) +
       '    </div>' +
-      '    <p class="hint">현재 시급(또는 월 정액임금)은 <b>최저임금 산입 항목</b>(기본급·근속수당·정액급식비·직무수당) 기준입니다. 가족수당·정기상여금·명절휴가비·맞춤형복지비는 산입하지 않습니다. 주 15시간 미만은 초단시간으로 주휴·연차수당을 별도 계산합니다.</p>' +
+      '    <div class="check-grid">' +
+      '      <label class="check-line-block"><input type="checkbox" data-af="senior"' + (S.allowance.one.senior ? ' checked' : '') + '><span><b>정년퇴직 후 재취업 만 60세 이상 단기근로자</b><small>직접고용 1년 미만이면 공정수당 지급 대상입니다(일률 비대상 아님 — 고용형태·기간 확인).</small></span></label>' +
+      '    </div>' +
+      '    <p class="hint">현재 시급(또는 월 정액임금)은 <b>최저임금 산입 항목</b>(기본급·근속수당·정액급식비·직무수당) 기준입니다. 가족수당·정기상여금·명절휴가비·맞춤형복지비는 산입하지 않습니다. 주 15시간 미만은 초단시간으로 주휴·연차수당을 별도 계산합니다. <b>고용형태 판정:</b> ‘무기계약·1년 이상(비대상)’은 무기계약직 선택이며, 1년 이상 기간제 계약은 계약 기간(12개월 이상)으로 자동 판정합니다 — 공정수당은 비대상, 적정임금은 대상입니다. 공정수당·적정임금·초단시간 주휴수당은 <b>서로 종속되지 않게 항목별로 독립 판정</b>합니다.</p>' +
       '    <div id="al-period-note"></div>' +
       '  </div>' +
       '  <div class="card">' +
@@ -5452,6 +5499,14 @@
              alField('이전 계약기간 — 일', 'priorDays', { opt: true, attrs: ' min="0" step="1"' }) +
              alField('이전 기지급 공정수당 차감액 (원)', 'prevPaid', { opt: true, attrs: ' min="0" step="1000"' }) +
       '    </div>' +
+      '    <h3 style="margin-top:12px">이전 계약 이력 (같은 달 반복 채용 · 연내 재채용 · 동일 교육청 타교 경력 합산)</h3>' +
+      '    <p class="hint">같은 달에 여러 번 단기 채용된 경우(예: 1일 + 1일 채용, 1차 이미 지급) 이전 계약을 행으로 추가하세요. <b>1개월 미만 일할 계산</b>은 (이전 계약 합산 일수 + 이번 계약 일수)와 근로시간(일수 가중평균)으로 <b>총 공정수당을 먼저 계산한 뒤 기지급액 합계를 차감</b>합니다. <b>학교/기관명</b>을 적으면 동일 교육청 내 타교 경력도 합산합니다.</p>' +
+      '    <div class="table-scroll"><table class="grid-table" id="al-hist-table"><thead><tr><th>학교/기관명</th><th>계약 시작일</th><th>계약 종료일</th><th>일수 (날짜 비우면)</th><th>주 소정근로시간</th><th>기지급액 (원)</th><th></th></tr></thead><tbody id="al-hist-body"></tbody></table></div>' +
+      '    <div class="btn-row" style="margin-top:6px"><button type="button" class="btn sm" id="al-hist-add">＋ 이전 계약 이력 추가</button></div>' +
+      '    <h3 style="margin-top:14px">계약 도중 소정근로시간 변경 (구간별 — 선택)</h3>' +
+      '    <p class="hint">계약기간 중 주 소정근로시간이 바뀌면 구간별(시작~종료, 주 시간)로 추가하세요. 구간이 있으면 <b>일수 가중평균 근로시간</b>으로 시간 비례·합산에 반영합니다(예: 3.1~4.30 주 20시간 + 5.1~6.30 주 40시간).</p>' +
+      '    <div class="table-scroll"><table class="grid-table" id="al-seg-table"><thead><tr><th>구간 시작일</th><th>구간 종료일</th><th>주 소정근로시간 (시간)</th><th></th></tr></thead><tbody id="al-seg-body"></tbody></table></div>' +
+      '    <div class="btn-row" style="margin-top:6px"><button type="button" class="btn sm" id="al-seg-add">＋ 시간 변경 구간 추가</button></div>' +
       '    <div id="al-one-result"></div>' +
       '  </div>' +
       '</div>' +
@@ -5467,7 +5522,9 @@
              alWField('결근일수 (0 = 1주 개근)', 'absentDays', { attrs: ' min="0" max="7" step="1"' }) +
              alWField('기관 / 학교 구분 (초단시간 적용 시기)', 'orgType', { select: [['institution', '기관 — 2027. 1. 1.부터'], ['school', '학교 — 2027. 3. 1.부터']] }) +
              alWField('시급 (원)', 'hourlyRate', { attrs: ' min="0" step="10"' }) +
+             '<label class="field req"><span>4주 평균 1주 소정근로시간 (시간 — 비우면 이번 주 합계와 자동 연동)</span><input type="number" min="0" max="52" step="0.1" data-wf="avg4w" value="' + num(S.allowance.weekly.avg4w === '' || S.allowance.weekly.avg4w == null ? S.allowance.weekly.hours.reduce(function (a, b) { return a + num(b); }, 0) : S.allowance.weekly.avg4w) + '"></label>' +
       '    </div>' +
+      '    <p class="hint">법정 주휴수당의 15시간 요건은 해당 주만이 아니라 <b>4주 평균 1주 소정근로시간 15시간 이상</b>으로 판정합니다(직전 4주 또는 계약기간이 4주 미만이면 해당 기간). ‘4주 평균’ 칸을 비우면 이번 주 합계가 그대로 들어가고, 직접 고치면 그 값을 씁니다.</p>' +
       '    <div class="form-grid cols-4">' + dayInputs + '</div>' +
       '    <div class="check-grid">' +
       '      <label class="check-line-block"><input type="checkbox" data-wf="keptThroughHoliday"' + (S.allowance.weekly.keptThroughHoliday ? ' checked' : '') + '><span><b>주휴일(통상 일요일)까지 근로관계 유지</b><small>2027-01-04~01-10 예시: 다음 주 근무가 없어도 주휴일까지 재직이면 발생</small></span></label>' +
@@ -5499,15 +5556,16 @@
     var pn = el('al-period-note');
     if (pn) {
       if (!c.valid) pn.innerHTML = '<div class="banner err" id="al-period-banner"><b>계약 시작일·종료일을 확인하세요.</b> 종료일이 시작일보다 빠르거나 비어 있습니다.</div>';
-      else pn.innerHTML = '<div class="banner info" id="al-period-banner"><b>계약기간 ' + c.months + '개월' + (c.remDays ? ' ' + c.remDays + '일' : '') + '</b> (총 ' + commaJs(c.totalDays) + '일 · 종료일 포함 달력 계산) · 주 ' + c.weekly + '시간 · 1주 ' + c.workDays + '일 · 1일 평균 <b>' + c.dailyAvg + '시간</b> · 월 임금 산정시간 <b>' + commaJs(c.monthlyHours) + '시간</b> · ' + orgLabel + ' · 퇴직 사유: ' + esc(ALLOW_EXIT_LABEL[c.exitReason] || c.exitReason) + (c.hasPrior ? ' · 연내 합산 ' + c.combinedMonths + '개월 ' + c.combinedDays + '일' : '') + '</div>';
+      else pn.innerHTML = '<div class="banner info" id="al-period-banner"><b>계약기간 ' + c.months + '개월' + (c.remDays ? ' ' + c.remDays + '일' : '') + '</b> (총 ' + commaJs(c.totalDays) + '일 · 종료일 포함 달력 계산) · 주 ' + c.weekly + '시간' + (c.segNote ? ' (' + esc(c.segNote) + ')' : '') + ' · 1주 ' + c.workDays + '일 · 1일 평균 <b>' + c.dailyAvg + '시간</b> · 월 임금 산정시간 <b>' + commaJs(c.monthlyHours) + '시간</b> · ' + orgLabel + ' · 퇴직 사유: ' + esc(ALLOW_EXIT_LABEL[c.exitReason] || c.exitReason) + (c.hasPrior ? ' · 연내 합산 ' + c.combinedMonths + '개월 ' + c.combinedDays + '일' + (c.histDays > 0 ? '(이전 계약 이력 ' + c.histDays + '일 포함)' : '') : '') + '</div>';
     }
     var box = el('al-one-result'); if (!box) return;
     var a = c.allow, ad = c.adequate, lv = c.leave, ul = c.ultra;
     var ultraTotal = ul.isUltra && ul.applied && !ul.excluded ? (ul.weeklyPay + ul.leavePay) : 0;
-    var ultraSmall = !ul.isUltra ? '주 ' + c.weekly + '시간 — 주 15시간 이상(초단시간 아님)' : (ul.excluded ? '무기계약직 초단시간 — 적용 제외' : (ul.applied ? '주휴 ' + commaJs(ul.weeklyPay) + ' + 연차 ' + commaJs(ul.leavePay) + ' (' + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + ')' : '적용 시기 전 — ' + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + '부터(참고 금액)'));
+    var ultraSmall = !ul.isUltra ? '주 ' + c.weekly + '시간 — 주 15시간 이상(초단시간 아님)' : (ul.excluded ? ul.excludeReason : (ul.applied ? '주휴 ' + commaJs(ul.weeklyPay) + ' + 연차 ' + commaJs(ul.leavePay) + ' (' + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + ')' : '적용 시기 전 — ' + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + '부터(참고 금액)'));
+    var allowSmall = a.eligible ? ((a.status === 'check' ? a.checkNote + ' · ' : '') + (a.badge ? a.badge + ' · ' : '') + a.bracket + (a.hasPrior ? ' · 연내 합산 ' + c.combinedMonths + '개월 ' + c.combinedDays + '일' : '')) : a.reason;
     var html = '<div class="summary-cards cols-2x">' +
-      '<div class="sum-card pay"><span>1) 공정수당 (1년 미만 기간제)</span><strong id="al-allow">' + (a.eligible ? commaJs(a.amount) + '원' : '0원') + '</strong><small>' + esc(a.eligible ? (a.bracket + (a.hasPrior ? ' · 연내 합산 ' + c.combinedMonths + '개월 ' + c.combinedDays + '일' : '')) : a.reason) + '</small></div>' +
-      '<div class="sum-card deduct"><span>2) 2027년 적정임금 보전액 (월)</span><strong id="al-gap">' + (ad.applicable ? commaJs(ad.gap) + '원' : '해당 없음') + '</strong><small>' + (ad.applicable ? '적정임금 월 ' + commaJs(ad.adequateMonthly) + '원(12,626원 × ' + commaJs(ad.monthlyHours) + '시간) vs 현재 월 정액임금 ' + commaJs(ad.curMonthly) + '원' : '비대상 또는 현재 임금 미입력') + '</small></div>' +
+      '<div class="sum-card pay"><span>1) 공정수당 (1년 미만 기간제)</span><strong id="al-allow">' + (a.eligible ? commaJs(a.amount) + '원' : '0원') + '</strong><small>' + esc(allowSmall) + '</small></div>' +
+      '<div class="sum-card deduct"><span>2) 2027년 적정임금 보전액 (월)</span><strong id="al-gap">' + (ad.applicable ? commaJs(ad.gap) + '원' : '해당 없음') + '</strong><small>' + (ad.applicable ? '적정임금 월 ' + commaJs(ad.adequateMonthly) + '원(12,626원 × ' + commaJs(ad.monthlyHours) + '시간) vs 현재 월 정액임금 ' + commaJs(ad.curMonthly) + '원' + (ad.checkNote ? ' · ' + ad.checkNote : '') : esc(ad.reason || '비대상 또는 현재 임금 미입력')) + '</small></div>' +
       '<div class="sum-card net"><span>3) 연차휴가미사용수당</span><strong id="al-leave">' + commaJs(lv.pay) + '원</strong><small>' + commaJs(lv.hourly) + '원 × ' + lv.dailyAvg + '시간 × ' + lv.unusedDays + '일 (10원 미만 절사)</small></div>' +
       '<div class="sum-card ' + (ultraTotal > 0 ? 'pay' : 'deduct') + '"><span>4) 초단시간 주휴·연차수당</span><strong id="al-ultra">' + (ultraTotal > 0 ? commaJs(ultraTotal) + '원' : '해당 없음') + '</strong><small>' + esc(ultraSmall) + '</small></div>' +
       '</div>';
@@ -5517,31 +5575,43 @@
       return '<tr' + (on ? ' class="eligible"' : '') + '><td>' + esc(r.label) + '</td><td class="num">' + commaJs(r.amount) + '원' + (on ? ' ◀ 현재' : '') + '</td></tr>';
     }).join('');
     html += '<div class="detail-box" id="al-detail-allow">' +
-      '<h3>1) 공정수당 — ' + (a.eligible ? '지급 대상' : '지급 대상 아님') + '</h3>' +
+      '<h3>1) 공정수당 — ' + (a.eligible ? (a.status === 'check' ? '기관 지침 별도 확인(조건 충족 시 대상)' : '지급 대상') : '지급 대상 아님') + '</h3>' +
       (a.eligible
-        ? '<div class="banner ok" id="al-allow-banner"><b>' + esc(a.bracket) + ' — ' + commaJs(a.amount) + '원</b><br>산정: ' + esc(a.calc) + ((a.hasPrior || a.paidPrev > 0) ? '<br>연내 합산 ' + c.combinedMonths + '개월 ' + c.combinedDays + '일 · 합산 총액 ' + commaJs(a.totalAmount) + '원 − 기지급 차감 ' + commaJs(a.paidPrev) + '원 → 이번 지급 ' + commaJs(a.amount) + '원' : '') + '<br>지급 시기: 퇴직 후 14일 이내 지급 원칙(계약 만료 시 일시 지급 · 임금 아님 · 소득세법상 퇴직소득)</div>'
+        ? '<div class="banner ' + (a.status === 'check' ? 'warn' : 'ok') + '" id="al-allow-banner"><b>' + (a.status === 'check' ? '⚠ 기관 지침 별도 확인(조건 충족 시 대상) — ' : '') + esc(a.bracket) + ' — ' + commaJs(a.amount) + '원</b>' + (a.badge ? '<br><b>판정:</b> ' + esc(a.badge) : '') + '<br>산정: ' + esc(a.calc) + ((a.hasPrior || a.paidPrev > 0) ? '<br>연내 합산 ' + c.combinedMonths + '개월 ' + c.combinedDays + '일' + (c.histDays > 0 ? ' (이전 계약 이력 ' + c.histDays + '일 · 기지급 ' + commaJs(c.histPaid) + '원 포함' + (c.hist.length ? ' · ' + esc(c.hist.map(function (h) { return (h.school || '기관 미입력') + ' ' + h.days + '일'; }).join(', ')) : '') + ')' : '') + ' · 합산 총액 ' + commaJs(a.totalAmount) + '원 − 기지급 차감 ' + commaJs(a.paidPrev) + '원 → 이번 지급 ' + commaJs(a.amount) + '원' : '') + '<br>지급 시기: 퇴직 후 14일 이내 지급 원칙(계약 만료 시 일시 지급 · 임금 아님 · 소득세법상 퇴직소득)</div>'
         : '<div class="banner ' + (a.status === 'invalid' ? 'err' : 'info') + '" id="al-allow-banner"><b>공정수당: ' + esc(a.reason) + '</b></div>') +
       '<div class="table-scroll"><table class="grid-table" id="al-bracket-table"><thead><tr><th>근무기간 (1주 40시간 기준)</th><th class="num">공정수당</th></tr></thead><tbody>' + bracketRows + '</tbody></table></div>' +
-      '<p class="hint">(초)단시간은 소정근로시간 비례(원단위 절사) · 1개월 미만은 382,000원을 달력상 총일수(마지막 근무일이 속한 달의 총일수) 기준 계약 일수만큼 일할 · 방학은 근무기간에 포함 · 동일 기관 연내 2회 이상 채용은 계약기간 합산(30일 = 1개월). 퇴직 시점이 2027. 1. 1. 이후인 기간제 노동자부터 적용하며, 2026. 12. 31.이 마지막 근무일이면 미대상입니다.</p></div>';
+      '<p class="hint">지급 대상: 공공부문에 <b>직접고용된 계약기간 1년 미만 기간제 노동자</b>(일급제·월급제 대체인력, 하루짜리 일용근로자, 정년퇴직 후 재취업한 만 60세 이상 단기근로자 포함 — 고용형태 확인). 비대상: 무기계약직 · 1년 이상 계약자(중도 임의사직 포함) · 위탁·용역업체 소속(프리랜서 3.3% 등) · 2026. 12. 31. 이전 퇴직자. 정규 교원 결원 시간강사 등은 ‘기관 지침 별도 확인(조건 충족 시 대상)’으로 표시하며 금액 계산을 막지 않습니다. (초)단시간은 소정근로시간 비례(원단위 절사) · 1개월 미만은 382,000원을 달력상 총일수(마지막 근무일이 속한 달의 총일수) 기준 계약 일수만큼 일할 · 방학은 근무기간에 포함 · 동일 기관(학교) 연내 2회 이상 채용은 계약기간 합산(30일 = 1개월). 퇴직 시점이 2027. 1. 1. 이후인 기간제 노동자부터 적용하며, 2026. 12. 31.이 마지막 근무일이면 미대상입니다.</p></div>';
 
-    html += '<div class="detail-box" id="al-detail-adequate"><h3>2) 2027년 적정임금 보전액</h3>' +
+    html += '<div class="detail-box" id="al-detail-adequate"><h3>2) 2027년 적정임금 보전액 <small class="muted">(공정수당과 독립 판정)</small></h3>' +
       (ad.applicable
-        ? '<div class="banner ' + (ad.gap > 0 ? 'warn' : 'ok') + '" id="al-gap-banner"><b>' + (ad.gap > 0 ? '보전액 월 ' + commaJs(ad.gap) + '원' : '적정임금 이상 — 보전액 없음') + '</b><br>적정임금 월액 = 12,626원 × ' + commaJs(ad.monthlyHours) + '시간 = <b>' + commaJs(ad.adequateMonthly) + '원</b> · 현재 월 정액임금 ' + commaJs(ad.curMonthly) + '원(시급 환산 ' + commaJs(ad.curHourlyEquiv) + '원) → 보전액 <b>' + commaJs(ad.gap) + '원</b><br>산입: 기본급·근속수당·정액급식비·직무수당 / 제외: 가족수당·정기상여금·명절휴가비·맞춤형복지비 · 보전액은 통상임금에 해당 → 통상시급 ' + commaJs(ad.effHourly) + '원</div>'
-        : '<div class="banner info" id="al-gap-banner"><b>적정임금: ' + (c.exitReason === 'excluded' ? '공정수당 비대상 유형(무기계약·대체인력 등)은 적정임금 대상이 아닙니다.' : '현재 임금(시급 또는 월 정액임금)을 입력하면 보전액을 계산합니다.') + '</b></div>') +
-      '<p class="hint">대상: 공공부문 직접고용 기간제 노동자 중 월 정액임금이 당해연도 적정임금(최저임금의 118%)에 미치지 못하는 자(1년 미만 여부 무관) · 2027. 1. 1.부터 적용(학교·기관 동일) · 임금 지급일에 급여와 함께 지급 · 1유형 초과 직종 해당 없음 · 근속수당 요건 충족 시 감액·미적용 가능 · 시급이 12,626원을 초과하면 보전 대상 아님.</p></div>';
+        ? '<div class="banner ' + (ad.gap > 0 ? 'warn' : 'ok') + '" id="al-gap-banner"><b>' + (ad.gap > 0 ? '보전액 월 ' + commaJs(ad.gap) + '원' : '적정임금 이상 — 보전액 없음') + '</b>' + (ad.checkNote ? ' · ⚠ ' + esc(ad.checkNote) : '') + '<br>적정임금 월액 = 12,626원 × ' + commaJs(ad.monthlyHours) + '시간 = <b>' + commaJs(ad.adequateMonthly) + '원</b> · 현재 월 정액임금 ' + commaJs(ad.curMonthly) + '원(시급 환산 ' + commaJs(ad.curHourlyEquiv) + '원) → 보전액 <b>' + commaJs(ad.gap) + '원</b><br>산입: 기본급·근속수당·정액급식비·직무수당 / 제외: 가족수당·정기상여금·명절휴가비·맞춤형복지비 · 보전액은 통상임금에 해당 → 통상시급 ' + commaJs(ad.effHourly) + '원</div>'
+        : '<div class="banner info" id="al-gap-banner"><b>적정임금: ' + esc(ad.reason || '현재 임금(시급 또는 월 정액임금)을 입력하면 보전액을 계산합니다.') + '</b></div>') +
+      '<p class="hint">대상: 공공부문 직접고용 기간제 노동자 중 월 정액임금이 당해연도 적정임금(최저임금의 118%)에 미치지 못하는 자(1년 미만 여부 무관 · 1년 이상 계약자도 대상, 무기계약직·위탁·용역은 비대상) · 2027. 1. 1.부터 적용(학교·기관 동일) · 임금 지급일에 급여와 함께 지급 · 1유형 초과 직종 해당 없음 · 근속수당 요건 충족 시 감액·미적용 가능 · 시급이 12,626원을 초과하면 보전 대상 아님.</p></div>';
 
     html += '<div class="detail-box" id="al-detail-leave"><h3>3) 연차휴가미사용수당</h3>' +
       '<div class="banner info" id="al-leave-banner"><b>' + commaJs(lv.hourly) + '원 × ' + lv.dailyAvg + '시간 × ' + lv.unusedDays + '일 = ' + commaJs(lv.pay) + '원</b><br>적정임금(또는 더 높은 해당 시급) × 1일 평균 근로시간(1주 소정근로시간 ' + c.weekly + '시간 ÷ 1주 근로일수 ' + c.workDays + '일 = ' + lv.dailyAvg + '시간, 소수점 둘째자리에서 반올림) × 미사용 일수 · 10원 미만 절사(지침 예시 방식) · 연차휴가 청구권을 먼저 보장한 뒤 미사용분을 보상하며 퇴직일로부터 14일 이내 지급합니다.</div></div>';
 
-    html += '<div class="detail-box" id="al-detail-ultra"><h3>4) 초단시간(주 15시간 미만) 주휴수당 · 연차수당</h3>';
+    html += '<div class="detail-box" id="al-detail-ultra"><h3>4) 초단시간(주 15시간 미만) 주휴수당 · 연차수당 <small class="muted">(독립 판정)</small></h3>';
     if (!ul.isUltra) html += '<div class="banner info" id="al-ultra-banner"><b>주 15시간 이상 — 초단시간 대상이 아닙니다.</b> 주휴수당은 「주휴일·주휴수당 판정기」에서 판정하세요(초단시간 주휴·연차수당 지침은 주 15시간 미만 기간제에 적용됩니다).</div>';
-    else if (ul.excluded) html += '<div class="banner info" id="al-ultra-banner"><b>초단시간 주휴·연차수당: 무기계약직 초단시간 노동자는 적용 제외</b> — 무기계약직 초단시간 노동자는 이 지침의 적용 대상에서 제외됩니다.</div>';
+    else if (ul.excluded) html += '<div class="banner info" id="al-ultra-banner"><b>초단시간 주휴·연차수당: ' + esc(ul.excludeReason) + '</b> — 이 고용형태는 이 지침의 초단시간 주휴·연차수당 적용 대상에서 제외됩니다.</div>';
     else html += '<div class="banner ' + (ul.applied ? 'ok' : 'warn') + '" id="al-ultra-banner"><b>' + (ul.applied ? '적용 대상 기간 — ' : '아직 적용 시기 전 — ') + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + '부터</b><br>' +
       '주휴수당 = ' + commaJs(ul.rate) + '원 × ' + ul.dailyAvg + '시간(1주 ' + c.weekly + '시간 ÷ ' + c.workDays + '일, 소수점 둘째자리에서 반올림) = <b>' + commaJs(ul.weeklyPay) + '원</b> (10원 미만 절사)<br>' +
       '연차수당 = ' + commaJs(ul.rate) + '원 × ' + ul.dailyAvg + '시간 × ' + lv.unusedDays + '일 = <b>' + commaJs(ul.leavePay) + '원</b>' +
       (ul.applied ? '' : '<br>계약 종료일(' + U.fmtK(c.end) + ')이 적용일(' + U.fmtK(ul.applyFrom) + ') 이전이라 아직 이 지침에 따른 주휴·연차수당은 적용되지 않습니다(참고 금액).') +
       (ul.ownRate ? '<br>시급이 적정임금보다 높아 본인 시급을 적용했습니다.' : '<br>시급이 12,626원보다 낮아 적정임금 12,626원을 적용했습니다.') + '</div>';
+    if (ul.isUltra && !ul.excluded) html += '<div class="banner warn" id="al-ultra-verify"><b>' + esc(ul.verifyNote) + '</b> — 초단시간 주휴·연차수당의 세부 지급 요건(기관 2027. 1. 1. / 학교 2027. 3. 1. 적용, 1개월 개근 등)은 원문 대조가 필요한 사항으로 임의로 단정하지 않습니다. 지급 전 강원특별자치도교육청 세부 지침 원문을 확인하세요.</div>';
     html += '<p class="hint">적용 대상: 근로계약을 체결한 초단시간 노동자(무기계약직 초단시간 제외) · 적용시기: 기관 2027. 1. 1. / 학교 2027. 3. 1.부터 산정 · 주휴수당은 임금 지급일에 정기 지급 · 동일교·타교에서 추가 초단시간 근로계약을 맺은 경우 소정근로시간을 합산하여 산정.</p></div>';
+
+    if (c.retire && c.retire.show) {
+      var rt = c.retire;
+      html += '<div class="detail-box" id="al-retire-card"><h3>5) 퇴직금 지급 요건 — 1년 이상 계약자 별도 확인</h3>' +
+        '<div class="validation-list" style="margin-bottom:10px">' +
+        '<div class="v-item ' + (rt.yearOk ? 'ok' : 'warn') + '"><span class="v-ico">' + (rt.yearOk ? '✓' : '!') + '</span><div><b>① 계속근로 1년 이상</b><small>' + (rt.yearOk ? '계약기간 ' + c.months + '개월' + (c.remDays ? ' ' + c.remDays + '일' : '') + (c.combinedMonths >= 12 && c.months < 12 ? ' · 연내 합산 ' + c.combinedMonths + '개월 ' + c.combinedDays + '일' : '') + ' — 충족' : '1년 미만 — 미충족') + '</small></div></div>' +
+        '<div class="v-item ' + (rt.hoursOk ? 'ok' : 'warn') + '"><span class="v-ico">' + (rt.hoursOk ? '✓' : '!') + '</span><div><b>② 4주 평균 1주 소정근로시간 15시간 이상</b><small>주 ' + rt.weekly + '시간 — ' + (rt.hoursOk ? '충족' : '15시간 미만') + '</small></div></div>' +
+        '</div>' +
+        '<div class="banner ' + (rt.eligible ? 'ok' : 'warn') + '" id="al-retire-banner"><b>퇴직금 ' + (rt.eligible ? '지급 요건 충족 — 지급 대상' : '지급 요건 미충족 또는 확인 필요') + '</b> — 계속근로 1년 이상' + (rt.directHire ? '' : ' · ' + esc(rt.reason)) + ' 및 4주 평균 15시간 이상을 모두 충족해야 합니다. 금액은 탭 5 퇴직금 계산기에서 계산하세요(1일 평균임금 × 30일 × 계속근로일수 ÷ 365, 통상임금이 크면 통상임금 적용).</div>' +
+        '<div class="btn-row" style="margin-top:6px"><button type="button" class="btn sm primary" id="al-go-retire" data-al-go="retire">🧮 탭 5 퇴직금 계산기로 이동</button></div></div>';
+    }
     box.innerHTML = html;
   }
 
@@ -5552,28 +5622,31 @@
     var badge = el('al-weekly-badge');
     if (badge) { badge.textContent = c.eligible ? '주휴수당 발생' : '주휴수당 미발생'; badge.style.background = c.eligible ? '#e9f6ee' : '#fff3d1'; badge.style.color = c.eligible ? '#1b7a3d' : '#8f5c00'; }
     var tot = el('al-wk-total');
-    if (tot) tot.innerHTML = '<b>주 소정근로시간 ' + c.weekly + '시간</b> (1주 근로일 ' + c.workDays + '일 · 1일 평균 ' + c.dailyAvg + '시간)' + (c.holidayIso ? ' · 주휴일(일요일) <b>' + U.fmtKD(c.holidayIso) + '</b>' : '') + (c.hasRange && c.weekLen !== 7 ? ' · ⚠ 입력 기간이 ' + c.weekLen + '일입니다(월~일 7일 권장)' : '');
+    if (tot) tot.innerHTML = '<b>주 소정근로시간 ' + c.weekly + '시간</b> (1주 근로일 ' + c.workDays + '일 · 1일 평균 ' + c.dailyAvg + '시간 참고) · 4주 평균 <b>' + c.avg4w + '시간</b>' + (c.avg4wManual ? ' (직접 입력)' : ' (이번 주 합계 연동)') + ' · 단시간 주휴시간 <b>' + c.holidayHours + '시간</b>(주 시간 ÷ 40 × 8)' + (c.holidayIso ? ' · 주휴일(일요일) <b>' + U.fmtKD(c.holidayIso) + '</b>' : '') + (c.hasRange && c.weekLen < 7 ? ' · ⚠ 근로관계 기간 ' + c.weekLen + '일(7일 미만)' : (c.hasRange && c.weekLen !== 7 ? ' · 입력 기간 ' + c.weekLen + '일(월~일 7일 권장)' : ''));
     var box = el('al-weekly-result'); if (!box) return;
     function vItem(ok, title, small) { return '<div class="v-item ' + (ok ? 'ok' : 'warn') + '"><span class="v-ico">' + (ok ? '✓' : '!') + '</span><div><b>' + title + '</b><small>' + small + '</small></div></div>'; }
     var html = '';
     if (!c.hasRange) html += '<div class="banner err" id="al-weekly-verdict"><b>주 시작일·종료일을 입력하세요.</b> 종료일이 시작일보다 빠르거나 비어 있습니다.</div>';
-    else if (c.eligible) html += '<div class="banner ok" id="al-weekly-verdict"><b>법정 주휴수당 발생 — ' + commaJs(c.pay) + '원</b> (' + commaJs(c.rate) + '원 × ' + c.dailyAvg + '시간 · 10원 미만 절사). ' + (c.nextWeekWork ? '다음 주 근무 예정까지 확인되었습니다.' : '다음 주 근무 예정이 없어도 주휴일까지 근로관계가 유지되어 발생합니다.') + '</div>';
+    else if (c.eligible) html += '<div class="banner ok" id="al-weekly-verdict"><b>법정 주휴수당 발생 — ' + commaJs(c.pay) + '원</b> (' + commaJs(c.rate) + '원 × ' + c.holidayHours + '시간 · 10원 미만 절사). ' + (c.nextWeekWork ? '다음 주 근무 예정까지 확인되었습니다.' : '다음 주 근무 예정이 없어도 주휴일까지 근로관계가 유지되어 발생합니다.') + '</div>';
     else {
       var why = [];
-      if (!c.over15) why.push('주 소정근로시간 ' + c.weekly + '시간으로 15시간 미만');
+      if (!c.over7) why.push('근로관계 기간 ' + c.weekLen + '일로 7일 미만(1주일 이상 근로관계 유지 필요)');
+      if (!c.over15) why.push('4주 평균 주 소정근로시간 ' + c.avg4w + '시간으로 15시간 미만(이번 주 ' + c.weekly + '시간)');
       if (!c.fullAttendance) why.push('결근 ' + c.absentDays + '일로 1주 개근 아님');
       if (!c.kept) why.push('주휴일(' + (c.holidayIso ? U.fmtK(c.holidayIso) : '일요일') + ')까지 근로관계 미유지');
-      html += '<div class="banner err" id="al-weekly-verdict"><b>법정 주휴수당 미발생</b> — ' + esc(why.join(' · ')) + '. 주 15시간 이상 · 1주 소정근로일 개근 · 주휴일까지 근로관계 유지 세 요건을 모두 충족해야 합니다.</div>';
+      html += '<div class="banner err" id="al-weekly-verdict"><b>법정 주휴수당 미발생</b> — ' + esc(why.join(' · ')) + '. 근로관계 7일 이상 · 4주 평균 15시간 이상 · 1주 소정근로일 개근 · 주휴일까지 근로관계 유지 요건을 모두 충족해야 합니다.</div>';
     }
     html += '<div class="validation-list" style="margin-bottom:10px">' +
-      vItem(c.over15, '① 1주 소정근로시간 15시간 이상', '주 ' + c.weekly + '시간(월~일 입력 합계) — ' + (c.over15 ? '충족' : '15시간 미만')) +
+      vItem(c.over7, '⓪ 근로관계 7일 이상', c.hasRange ? ('입력 기간 ' + c.weekLen + '일 — ' + (c.over7 ? '7일 이상' : '7일 미만(법정 주휴수당 미발생 · 일용/단기 별도 지침 확인)')) : '기간 미입력') +
+      vItem(c.over15, '① 4주 평균 1주 소정근로시간 15시간 이상', '4주 평균 ' + c.avg4w + '시간(이번 주 ' + c.weekly + '시간) — ' + (c.over15 ? '충족' : '15시간 미만')) +
       vItem(c.fullAttendance, '② 1주 소정근로일 개근', '결근 ' + c.absentDays + '일 — ' + (c.fullAttendance ? '개근' : '결근 있음')) +
       vItem(c.kept, '③ 주휴일까지 근로관계 유지', (c.holidayIso ? '주휴일 ' + U.fmtKD(c.holidayIso) + ' — ' : '') + (c.kept ? '재직 유지' : '근로관계 종료')) +
       '</div>';
-    if (c.eligible) html += '<div class="banner info" id="al-weekly-formula"><b>산정:</b> ' + commaJs(c.rate) + '원(통상시급' + (c.useAdequate && c.rate > c.rateIn ? ' — 적정임금 반영' : '') + ') × ' + c.dailyAvg + '시간(1주 ' + c.weekly + '시간 ÷ ' + c.workDays + '일) = <b>' + commaJs(c.pay) + '원</b> (10원 미만 절사) · 주휴수당은 근로계약상 임금 지급일에 정기 지급합니다.</div>';
-    html += '<div class="banner info" id="al-weekly-example"><b>경계 사례:</b> 2027-01-04(월)~2027-01-10(일) 주 15시간(3시간×5일) 개근 — 다음 주 근무가 없어도 주휴일인 2027-01-10(일요일)까지 근로관계가 유지되면 주휴수당이 발생합니다(12,626원 × 3시간 = 37,870원). 반대로 주휴일 전에 근로관계가 끝나면(예: 2027-01-08 금요일 종료) 발생하지 않습니다.</div>';
-    if (c.isUltra) html += '<div class="banner ' + (c.ultraApplied ? 'warn' : 'info') + '" id="al-weekly-ultra"><b>초단시간(주 15시간 미만):</b> 근로기준법상 법정 주휴수당은 발생하지 않습니다. 다만 2027년 「교육공무직 공정수당 및 적정임금 등 지급 요령」에 따라 ' + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + '부터 초단시간 주휴수당이 별도로 적용됩니다(무기계약직 초단시간 제외) — ' + commaJs(c.rate) + '원 × ' + c.dailyAvg + '시간 = <b>' + commaJs(c.ultraWeekly) + '원</b>' + (c.ultraApplied ? '' : ' (아직 적용 시기 전 — 참고 금액)') + '.</div>';
-    html += '<p class="hint">주휴수당 = 1일 평균 근로시간 × 통상시급(적정임금 반영 시 12,626원 이상). 「적정임금 반영」을 끄면 입력 시급을 그대로 사용합니다. 결근이 1일이라도 있으면 그 주는 미발생입니다.</p>';
+    if (c.hasRange && !c.over7) html += '<div class="banner warn" id="al-weekly-7day"><b>⚠ 근로관계 기간 ' + c.weekLen + '일 — 7일 미만</b> — 법정 주휴수당은 1주일(7일) 이상 근로관계가 유지되어야 발생합니다. 7일 미만이면 법정 주휴수당은 발생하지 않으며, 일용·단기근로자에게 별도 지침이 있는 경우 해당 지침을 확인하세요.</div>';
+    if (c.eligible) html += '<div class="banner info" id="al-weekly-formula"><b>산정:</b> ' + commaJs(c.rate) + '원(통상시급' + (c.useAdequate && c.rate > c.rateIn ? ' — 적정임금 반영' : '') + ') × ' + c.holidayHours + '시간 = <b>' + commaJs(c.pay) + '원</b> (10원 미만 절사)<br><b>주휴시간 = 주 소정근로시간 ' + c.weekly + '시간 ÷ 40 × 8 = ' + c.holidayHours + '시간</b> (근로기준법 시행령 [별표 2] — 4주간 총 소정근로시간 ÷ 4주간 통상근로자 총 소정근로일수 20일 = 주 소정근로시간 ÷ 5) (참고: 기존 1일 평균 주÷일수 = ' + c.dailyAvg + '시간) · 주휴수당은 근로계약상 임금 지급일에 정기 지급합니다.</div>';
+    html += '<div class="banner info" id="al-weekly-example"><b>경계 사례:</b> 2027-01-04(월)~2027-01-10(일) 주 15시간(3시간×5일) 개근 — 다음 주 근무가 없어도 주휴일인 2027-01-10(일요일)까지 근로관계가 유지되면 주휴수당이 발생합니다(12,626원 × 3시간 = 37,870원). 반대로 주휴일 전에 근로관계가 끝나면(예: 2027-01-08 금요일 종료) 발생하지 않습니다. 해당 주만 14시간이어도 4주 평균이 15시간 이상이면 대상이고, 해당 주만 16시간이어도 4주 평균이 15시간 미만이면 초단시간(법정 주휴 미발생)으로 판정합니다.</div>';
+    if (c.isUltra) html += '<div class="banner ' + (c.ultraApplied ? 'warn' : 'info') + '" id="al-weekly-ultra"><b>초단시간(4주 평균 15시간 미만):</b> 근로기준법상 법정 주휴수당은 발생하지 않습니다. 다만 2027년 「교육공무직 공정수당 및 적정임금 등 지급 요령」에 따라 ' + (c.orgType === 'school' ? '학교 2027. 3. 1.' : '기관 2027. 1. 1.') + '부터 초단시간 주휴수당이 별도로 적용됩니다(무기계약직 초단시간 제외) — ' + commaJs(c.rate) + '원 × ' + c.dailyAvg + '시간 = <b>' + commaJs(c.ultraWeekly) + '원</b>' + (c.ultraApplied ? '' : ' (아직 적용 시기 전 — 참고 금액)') + '.<br><b>' + esc(c.ultraVerifyNote) + '</b> — 기관 2027. 1. 1. / 학교 2027. 3. 1. 적용, 1개월 개근 등 세부 지급 요건은 원문 대조가 필요한 사항으로 임의로 단정하지 않습니다. 지급 전 강원특별자치도교육청 세부 지침 원문을 확인하세요.</div>';
+    html += '<p class="hint">주휴수당 = 단시간 주휴시간(주 소정근로시간 ÷ 40 × 8) × 통상시급(적정임금 반영 시 12,626원 이상). 「적정임금 반영」을 끄면 입력 시급을 그대로 사용합니다. 결근이 1일이라도 있으면 그 주는 미발생입니다. 4주 평균 주 소정근로시간은 직전 4주(계약기간이 4주 미만이면 해당 기간) 기준이며, 비우면 이번 주 합계로 자동 계산합니다.</p>';
     box.innerHTML = html;
   }
 
@@ -5602,17 +5675,82 @@
     qsa('#al-subnav .chip').forEach(function (c) { c.classList.toggle('active', c.getAttribute('data-al-sub') === sub); });
     qsa('#tab-allowance .subpanel[data-al-sub]').forEach(function (p) { p.classList.toggle('hidden', p.getAttribute('data-al-sub') !== sub); });
   }
+  function renderAllowHistRows() {
+    var body = el('al-hist-body'); if (!body || !S.allowance) return;
+    var rows = S.allowance.one.hist || [];
+    if (!rows.length) { body.innerHTML = '<tr><td colspan="7" class="empty">이전 계약 이력이 없습니다 — ‘＋ 이전 계약 이력 추가’를 누르세요.</td></tr>'; return; }
+    body.innerHTML = rows.map(function (h, i) {
+      return '<tr>' +
+        '<td><input type="text" data-hist-row="' + i + '" data-hist-field="school" value="' + esc(h.school || '') + '" placeholder="예: 만천초등학교" style="min-width:110px"></td>' +
+        '<td><input type="date" data-hist-row="' + i + '" data-hist-field="start" value="' + esc(h.start || '') + '"></td>' +
+        '<td><input type="date" data-hist-row="' + i + '" data-hist-field="end" value="' + esc(h.end || '') + '"></td>' +
+        '<td><input type="number" class="cell-num" min="0" step="1" data-hist-row="' + i + '" data-hist-field="days" value="' + (h.days === '' || h.days == null ? '' : num(h.days)) + '"></td>' +
+        '<td><input type="number" class="cell-num" min="0" max="52" step="1" data-hist-row="' + i + '" data-hist-field="weekly" value="' + (h.weekly === '' || h.weekly == null ? '' : num(h.weekly)) + '"></td>' +
+        '<td><input type="number" class="cell-num" min="0" step="10" data-hist-row="' + i + '" data-hist-field="paid" value="' + (h.paid === '' || h.paid == null ? '' : num(h.paid)) + '"></td>' +
+        '<td><button type="button" class="btn xs" data-hist-del="' + i + '">✕ 삭제</button></td></tr>';
+    }).join('');
+  }
+  function renderAllowSegRows() {
+    var body = el('al-seg-body'); if (!body || !S.allowance) return;
+    var rows = S.allowance.one.segs || [];
+    if (!rows.length) { body.innerHTML = '<tr><td colspan="4" class="empty">시간 변경 구간이 없습니다 — 없으면 위 ‘주 소정근로시간’을 그대로 씁니다.</td></tr>'; return; }
+    body.innerHTML = rows.map(function (s, i) {
+      return '<tr>' +
+        '<td><input type="date" data-seg-row="' + i + '" data-seg-field="start" value="' + esc(s.start || '') + '"></td>' +
+        '<td><input type="date" data-seg-row="' + i + '" data-seg-field="end" value="' + esc(s.end || '') + '"></td>' +
+        '<td><input type="number" class="cell-num" min="0" max="52" step="1" data-seg-row="' + i + '" data-seg-field="weekly" value="' + (s.weekly === '' || s.weekly == null ? '' : num(s.weekly)) + '"></td>' +
+        '<td><button type="button" class="btn xs" data-seg-del="' + i + '">✕ 삭제</button></td></tr>';
+    }).join('');
+  }
+  function allowanceHistChange(idx, field, val) {
+    var row = S.allowance.one.hist[idx]; if (!row) return;
+    if (field === 'days' || field === 'weekly' || field === 'paid') row[field] = (val === '' || val == null) ? '' : Number(val);
+    else row[field] = val;
+    renderAllowanceOne();
+  }
+  function allowanceSegChange(idx, field, val) {
+    var row = S.allowance.one.segs[idx]; if (!row) return;
+    if (field === 'weekly') row[field] = (val === '' || val == null) ? '' : Number(val);
+    else row[field] = val;
+    renderAllowanceOne();
+  }
+  function goAllowToRetire() {
+    var a = S.allowance.one;
+    if (a.start) S.payroll.lf.start = a.start;
+    if (a.end) S.payroll.lf.end = a.end;
+    if (num(a.weeklyHours) > 0) S.payroll.lf.weeklyHours = num(a.weeklyHours);
+    switchTab('payroll'); switchPayrollSub('retire');
+    qsa('#tab-payroll [data-lf]').forEach(function (inp) {
+      var k = inp.getAttribute('data-lf');
+      if (inp.type === 'checkbox') inp.checked = !!S.payroll.lf[k];
+      else inp.value = S.payroll.lf[k] == null ? '' : S.payroll.lf[k];
+    });
+    renderLeaveRetire();
+    toast('탭 5 퇴직금 계산기로 계약 기간·주 소정근로시간을 옮겼습니다.');
+  }
   function allowanceFieldChange(field, val) {
     var a = S.allowance.one;
     if (['weeklyHours', 'workDays', 'currentHourly', 'currentMonthly', 'unusedDays', 'priorMonths', 'priorDays', 'prevPaid'].indexOf(field) >= 0) a[field] = (val === '' || val == null) ? '' : Number(val);
+    else if (field === 'senior') a[field] = !!val;
     else a[field] = val;
     renderAllowanceOne();
   }
   function allowanceWeeklyChange(field, val) {
     var w = S.allowance.weekly;
-    if (field.indexOf('h') === 0 && field.length === 2) w.hours[Number(field.charAt(1))] = (val === '' || val == null) ? 0 : Number(val);
+    if (field.indexOf('h') === 0 && field.length === 2) {
+      w.hours[Number(field.charAt(1))] = (val === '' || val == null) ? 0 : Number(val);
+      if (!w.avg4wTouched) {
+        var sum = w.hours.reduce(function (a2, b) { return a2 + num(b); }, 0);
+        var av = qs('#tab-allowance [data-wf="avg4w"]');
+        if (av && av !== document.activeElement) av.value = sum;
+      }
+    }
     else if (field === 'absentDays') w.absentDays = (val === '' || val == null) ? 0 : Number(val);
     else if (field === 'hourlyRate') w.hourlyRate = (val === '' || val == null) ? '' : Number(val);
+    else if (field === 'avg4w') {
+      if (val === '' || val == null) { w.avg4w = ''; w.avg4wTouched = false; }
+      else { w.avg4w = Number(val); w.avg4wTouched = true; }
+    }
     else if (field === 'keptThroughHoliday' || field === 'nextWeekWork' || field === 'useAdequate') w[field] = !!val;
     else w[field] = val;
     renderAllowanceWeekly();
@@ -5622,6 +5760,8 @@
     function handle(tg) {
       var af = tg.getAttribute('data-af'); if (af) { allowanceFieldChange(af, readInput(tg)); return true; }
       var wf = tg.getAttribute('data-wf'); if (wf) { allowanceWeeklyChange(wf, readInput(tg)); return true; }
+      var hr = tg.getAttribute('data-hist-row'); if (hr != null) { allowanceHistChange(Number(hr), tg.getAttribute('data-hist-field'), readInput(tg)); return true; }
+      var sr = tg.getAttribute('data-seg-row'); if (sr != null) { allowanceSegChange(Number(sr), tg.getAttribute('data-seg-field'), readInput(tg)); return true; }
       return false;
     }
     panel.addEventListener('change', function (ev) {
@@ -5637,7 +5777,12 @@
     panel.addEventListener('click', function (ev) {
       var tg = ev.target.closest ? ev.target.closest('button') : null;
       if (!tg) return;
-      if (tg.hasAttribute('data-al-sub')) switchAllowanceSub(tg.getAttribute('data-al-sub'));
+      if (tg.hasAttribute('data-al-sub')) { switchAllowanceSub(tg.getAttribute('data-al-sub')); return; }
+      if (tg.id === 'al-hist-add') { S.allowance.one.hist.push({ school: '', start: '', end: '', days: '', weekly: '', paid: '' }); renderAllowHistRows(); renderAllowanceOne(); return; }
+      if (tg.hasAttribute('data-hist-del')) { S.allowance.one.hist.splice(Number(tg.getAttribute('data-hist-del')), 1); renderAllowHistRows(); renderAllowanceOne(); return; }
+      if (tg.id === 'al-seg-add') { S.allowance.one.segs.push({ start: '', end: '', weekly: '' }); renderAllowSegRows(); renderAllowanceOne(); return; }
+      if (tg.hasAttribute('data-seg-del')) { S.allowance.one.segs.splice(Number(tg.getAttribute('data-seg-del')), 1); renderAllowSegRows(); renderAllowanceOne(); return; }
+      if (tg.hasAttribute('data-al-go')) { goAllowToRetire(); return; }
     });
   }
 
@@ -5717,6 +5862,8 @@
     renderPayrollBatch(true);
     renderLeaveRetire();
     renderAllowanceOne();
+    renderAllowHistRows();
+    renderAllowSegRows();
     renderAllowanceWeekly();
     renderAllowanceGuide();
 
